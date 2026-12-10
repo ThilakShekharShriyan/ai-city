@@ -98,7 +98,7 @@ export function App() {
   useEffect(() => {
     const q = new URLSearchParams(location.search);
     if (q.get("run")) follow(q.get("run")!);
-    else if (q.get("replay")) replay(q.get("replay")!);
+    else if (q.get("replay")) replay(q.get("replay")!, Math.min(20, Math.max(0.5, Number(q.get("speed")) || 3)), q.get("source") === "vault");
     return stopAll;
   }, [follow, replay]);
 

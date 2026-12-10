@@ -12,7 +12,9 @@
     "build": "vite build",
     "dev": "node --run server & node --run web",
     "doctor": "tsx scripts/doctor.ts",
-    "spike:warehouse": "tsx scripts/warehouse-spike.ts"
+    "spike:warehouse": "tsx scripts/warehouse-spike.ts",
+    "bench": "tsx scripts/bench.ts",
+    "preflight": "tsx scripts/preflight.ts"
   },
   "keywords": [],
   "author": "",

@@ -80,7 +80,7 @@ Each run gets its own **Archil disk**, the warehouse. It's where builds live bet
 
 ## Measured on Archil (aws-us-east-1)
 
-From `npm run doctor` and real runs:
+The full table, with n, median, p90, min and max for every step, is in **[RESULTS.md](RESULTS.md)** (`npm run bench`). Highlights:
 
 | Operation | Time |
 |---|---|
@@ -133,6 +133,7 @@ From cheapest to most complete:
 | 2 | `node checks/browser-check.mjs game/showcase/snake/fixture /tmp/frames` | Chromium checks locally (6 checks) | free |
 | 3 | `npm run doctor -- --arcade` | your Archil account: create, exec, fork-while-running, isolation, disk, share, Chromium in a microVM, cleanup | ~$0.01 |
 | 4 | `npm run spike:warehouse` | warehouse primitives on Archil: shared read-only mounts, checkpoint, branch isolation, recovery that Chromium plays | ~$0.01 |
+| 4b | `npm run bench -- --runs=6` | repeated fixture runs on Archil with the chaos monkey, aggregated into RESULTS.md | ~$0.08 |
 | 5 | `AI_CITY_FIXTURE=1 npm run city -- --chaos=cozy "neon snake"` | the whole pipeline on Archil, including a rewind, with no model spend | ~$0.01 |
 | 6 | `AI_CITY_BACKEND=local npm run city -- "any game"` | the Claude agents, with your Mac as the machines | model tokens |
 | 7 | `npm run city -- "any game"`, or the **Build game** button in the UI | everything, for real | model tokens + ~$0.08 |
