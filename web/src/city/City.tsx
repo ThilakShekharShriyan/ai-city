@@ -1,6 +1,6 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Html, OrthographicCamera, RoundedBox } from "@react-three/drei";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { OrthographicCamera, RoundedBox } from "@react-three/drei";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { CityState, MachineView, Parcel, WarehouseView } from "../state";
 
@@ -66,23 +66,34 @@ function Windows({ m, w, h, cols, rows, z, color }: { m: MachineView; w: number;
   );
 }
 
-function Label({ m, selected, y }: { m: MachineView; selected: boolean; y: number }) {
-  // drei's <Html> creates its own React root; mounting it in the same commit as the Canvas's first
-  // objects can unmount that root mid-render (React 19). Mount one frame later.
-  const [ready, setReady] = useState(false);
-  useEffect(() => { const id = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(id); }, []);
-  if (!ready) return null;
-  const title = m.role === "rival" ? `${m.rewound ? "⏪ " : ""}${m.style ?? m.key}` : m.role === "lab" ? "Test Lab" : m.role === "arcade" ? "Arcade"
-    : m.role === "warehouse" ? "Warehouse · Archil disk" : "Workshop";
-  return (
-    <Html position={[0, y, 0]} center distanceFactor={undefined} zIndexRange={[10, 0]}>
-      <div className={`tag ${selected ? "sel" : ""} ph-${m.phase}`}>
-        <div className="tag-title">{title}</div>
-        <div className="tag-status">{m.status}</div>
-      </div>
-    </Html>
-  );
+// Labels are plain DOM in one overlay next to the canvas; 3D only holds invisible anchors. (drei's <Html>
+// gives every label its own React root, and mounting/unmounting those inside the R3F commit races in React 19.)
+type Anchors = Map<string, THREE.Object3D>;
+const AnchorCtx = createContext<Anchors>(new Map());
+function Anchor({ id, y }: { id: string; y: number }) {
+  const anchors = useContext(AnchorCtx);
+  const ref = useRef<THREE.Group>(null);
+  useEffect(() => { const g = ref.current!; anchors.set(id, g); return () => { if (anchors.get(id) === g) anchors.delete(id); }; }, [anchors, id]);
+  return <group ref={ref} position={[0, y, 0]} />;
 }
+function Projector({ anchors, els }: { anchors: Anchors; els: Map<string, HTMLElement> }) {
+  const v = useMemo(() => new THREE.Vector3(), []);
+  useFrame(({ camera, size }) => {
+    for (const [id, el] of els) {
+      const a = anchors.get(id);
+      if (!a) { el.style.visibility = "hidden"; continue; }
+      a.getWorldPosition(v).project(camera);
+      el.style.visibility = "visible";
+      el.style.transform = `translate(-50%, -50%) translate(${((v.x + 1) / 2) * size.width}px, ${((1 - v.y) / 2) * size.height}px)`;
+    }
+  });
+  return null;
+}
+function titleOf(m: MachineView) {
+  return m.role === "rival" ? `${m.rewound ? "⏪ " : ""}${m.style ?? m.key}` : m.role === "lab" ? "Test Lab" : m.role === "arcade" ? "Arcade"
+    : m.role === "warehouse" ? "Warehouse · Archil disk" : "Workshop";
+}
+const labelY = (m: MachineView) => (m.role === "rival" ? 3.3 : m.role === "lab" ? 3.2 : m.role === "warehouse" ? 3.0 : 3.4);
 
 function useSpawn(m: MachineView, target: V3, from?: V3) {
   const g = useRef<THREE.Group>(null);
@@ -155,7 +166,7 @@ function Building({ m, all, selected, onSelect, frameUrl, winner, wh }: {
       {m.role === "lab" && <Lab m={m} all={all} body={body} selected={selected} />}
       {m.role === "arcade" && <Arcade m={m} body={body} selected={selected} frameUrl={frameUrl} winner={winner} />}
       {m.role === "warehouse" && wh && <WarehouseSilo m={m} wh={wh} />}
-      <Label m={m} selected={selected} y={m.role === "rival" ? 3.3 : m.role === "lab" ? 3.2 : m.role === "warehouse" ? 3.0 : 3.4} />
+      <Anchor id={`m:${m.key}`} y={labelY(m)} />
       {outline && (
         <mesh position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry args={[2.0, 2.18, 48]} />
@@ -306,7 +317,7 @@ function ParcelMesh({ p, from, to }: { p: Parcel; from: V3; to: V3 }) {
         <boxGeometry args={[0.5, 0.36, 0.5]} />
         <meshStandardMaterial color={PALETTE.amber} emissive={PALETTE.amber} emissiveIntensity={1.4} />
       </mesh>
-      <Html center position={[0, 0.5, 0]}><div className="parcel">{p.digest.slice(0, 7)}</div></Html>
+      <Anchor id={`p:${p.seq}`} y={0.5} />
     </group>
   );
 }
@@ -363,8 +374,13 @@ export function City({ state, selected, onSelect }: { state: CityState; selected
   const winnerFrame = state.winner && state.frames.filter((f) => f.digest === state.winner!.digest).at(-1);
   const frameUrl = (winnerFrame ?? state.frames.at(-1))?.url;
   const lab = all.find((m) => m.role === "lab");
+  const anchors = useMemo<Anchors>(() => new Map(), []);
+  const els = useRef(new Map<string, HTMLElement>()).current;
+  const bind = (id: string) => (el: HTMLElement | null) => { if (el) els.set(id, el); else els.delete(id); };
 
   return (
+    <div className="city-3d">
+    <AnchorCtx.Provider value={anchors}>
     <Canvas shadows dpr={[1, 2]} onPointerMissed={() => onSelect(undefined)} gl={{ antialias: true }}>
       <color attach="background" args={[PALETTE.midnight]} />
       <OrthographicCamera makeDefault position={[16, 15, 16]} zoom={40} near={-100} far={200} onUpdate={(c) => c.lookAt(0, 0, 0.6)} />
@@ -386,6 +402,22 @@ export function City({ state, selected, onSelect }: { state: CityState; selected
         if (!a || !b) return null;
         return <ParcelMesh key={p.seq} p={p} from={positionOf(a, all)} to={positionOf(b, all)} />;
       })}
+      <Projector anchors={anchors} els={els} />
     </Canvas>
+    </AnchorCtx.Provider>
+    <div className="labels" aria-hidden>
+      {all.map((m) => (
+        <div key={m.key} ref={bind(`m:${m.key}`)} style={{ visibility: "hidden" }}>
+          <div className={`tag ${selected === m.key ? "sel" : ""} ph-${m.phase}`}>
+            <div className="tag-title">{titleOf(m)}</div>
+            <div className="tag-status">{m.status}</div>
+          </div>
+        </div>
+      ))}
+      {recentParcels.map((p) => (
+        <div key={p.seq} ref={bind(`p:${p.seq}`)} style={{ visibility: "hidden" }}><div className="parcel">{p.digest.slice(0, 7)}</div></div>
+      ))}
+    </div>
+    </div>
   );
 }

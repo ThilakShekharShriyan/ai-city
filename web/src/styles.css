@@ -156,3 +156,6 @@ h4 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spac
 .chaos { grid-column: 1 / -1; font-size: 12px; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; justify-self: start; }
 .chaos select { background: #0a101c; color: var(--ivory); border: 1px solid var(--line); border-radius: 6px; font: 12px var(--sans); padding: 2px 4px; }
 .stats .hot { border-color: #6b3a36; } .stats .hot b { color: var(--coral); }
+.city-3d { position: absolute; inset: 0; }
+.labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
+.labels > div { position: absolute; left: 0; top: 0; will-change: transform; }

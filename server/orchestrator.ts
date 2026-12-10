@@ -437,10 +437,6 @@ async function retireAll(runId: string, machines: Machine[]) {
   emit(runId, "usage", { machines: usage, total_usd: known.length ? known.reduce((a, b) => a + b, 0) : null });
 }
 
-async function uploadBundle(m: Machine, b: Bundle) {
-  const dir = `/work/b/${b.digest.slice(0, 12)}`;
-  for (const f of BUNDLE_FILES) await m.upload(`${dir}/${f}`, b.files[f]);
-}
 
 function parseLines(stdout: string): any[] {
   return stdout.split("\n").map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
