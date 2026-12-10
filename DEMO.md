@@ -53,7 +53,7 @@ Numbers: use the ones from the run you record (they appear on screen). For aggre
 > 🎥 <YouTube link>
 > 💻 <GitHub link>
 
-About 280 characters as X counts them (links count as 23, emoji as 2), under the 280 limit.
+About 280 characters as X counts them (links count as 23, emoji as 2): right at the limit. The X composer shows the exact count; drop "mid-run" if it is over.
 
 ## Submission checklist
 
