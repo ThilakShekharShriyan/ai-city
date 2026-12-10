@@ -152,7 +152,7 @@ h4 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spac
 .tl-mark.m-rewind { background: var(--coral); height: 18px; top: 1px; width: 8px; }
 .tl-mark.m-chaos { background: #c86bff; }
 .tl-mark.m-verified { background: #3b6b5c; height: 6px; top: 7px; }
-.tl-legend .tl-mark.m-checkpoint { color: var(--amber); } .tl-legend .tl-mark.m-rewind { color: var(--coral); }
+.tl-legend .m-checkpoint { color: #ffd27a; } .tl-legend .m-rewind { color: #ff8a7a; }
 .chaos { grid-column: 1 / -1; font-size: 12px; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; justify-self: start; }
 .chaos select { background: #0a101c; color: var(--ivory); border: 1px solid var(--line); border-radius: 6px; font: 12px var(--sans); padding: 2px 4px; }
 .stats .hot { border-color: #6b3a36; } .stats .hot b { color: var(--coral); }
