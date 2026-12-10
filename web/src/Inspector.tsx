@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import type { CityState, MachineView } from "./state";
+import type { CityState, MachineView, WarehouseView } from "./state";
 
-const ROLE_TITLE: Record<string, string> = { workshop: "Workshop", rival: "Rival workshop", lab: "Test Lab", arcade: "Arcade" };
+const ROLE_TITLE: Record<string, string> = { workshop: "Workshop", rival: "Rival workshop", lab: "Test Lab", arcade: "Arcade", warehouse: "Warehouse" };
 const ROLE_BLURB: Record<string, string> = {
   workshop: "Builds the shared foundation, then forks itself while running. Each rival inherits its disk, memory and conversation.",
   rival: "A live fork of the workshop. It continues the same agent conversation in its own style, isolated from the other rivals.",
   lab: "Runs the contract checks plus hidden tests the Examiner wrote from the spec. Builders only ever see failure messages.",
   arcade: "Headless Chromium plays each bundle: it loads it, checks the canvas, presses keys and captures frames.",
+  warehouse: "This run's Archil disk. Every build is published here; the lab and arcade read it through a read-only mount and confirm the digest. The foundation is checkpointed, and a broken rival is rewound onto a fresh branch of that checkpoint.",
 };
 
 export function Inspector({ state, selected, onSelect }: { state: CityState; selected?: string; onSelect: (k?: string) => void }) {
@@ -15,6 +16,7 @@ export function Inspector({ state, selected, onSelect }: { state: CityState; sel
   useEffect(() => setTab("output"), [selected]);
 
   if (!m) return <Overview state={state} onSelect={onSelect} />;
+  if (m.role === "warehouse" && state.warehouse) return <WarehousePanel state={state} wh={state.warehouse} />;
   return (
     <aside className="inspector">
       <div className="insp-head">
@@ -30,6 +32,9 @@ export function Inspector({ state, selected, onSelect }: { state: CityState; sel
         {m.image && <Fact k="image" v={m.image} />}
         {m.vcpu && <Fact k="shape" v={`${m.vcpu} vCPU · ${((m.memMiB ?? 0) / 1024).toFixed(1)} GiB`} />}
         {m.kernel && <Fact k="kernel" v={m.kernel} />}
+        {m.mounts?.map((mt) => <Fact key={mt} k="mount" v={`${mt} · warehouse disk`} />)}
+        {m.network && <Fact k="network" v={m.network} />}
+        {m.chaos && <Fact k="chaos monkey" v="renderer deliberately broken (demo)" hot />}
         {m.createMs !== undefined && <Fact k="create → ready" v={`${m.createMs.toLocaleString()} ms`} />}
         {m.forkMs !== undefined && <Fact k="live fork" v={`${m.forkMs.toLocaleString()} ms from ${m.forkedFrom}`} hot />}
         {m.usd != null && <Fact k="compute cost" v={`$${m.usd.toFixed(4)}`} />}
@@ -164,6 +169,91 @@ function Overview({ state, onSelect }: { state: CityState; onSelect: (k?: string
       </ul>
       {state.scores.length > 0 && (<><h4>Scores</h4>{state.scores.map((s) => <ScoreCard key={s.digest} s={s} winner={state.winner?.digest === s.digest} />)}</>)}
       {state.error && <div className="error">{state.error}</div>}
+    </aside>
+  );
+}
+
+function WarehousePanel({ state, wh }: { state: CityState; wh: WarehouseView }) {
+  const [files, setFiles] = useState<{ key: string; size: number }[] | null>(null);
+  const [branches, setBranches] = useState<string[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ key: string; sha256: string; bytes: number; text: string } | null>(null);
+  const published = wh.published.length;
+  useEffect(() => {
+    if (!state.runId) return;
+    fetch(`/api/runs/${state.runId}/warehouse`).then(async (r) => {
+      const j = await r.json();
+      if (!r.ok) { setErr(j.error ?? `HTTP ${r.status}`); return; }
+      setFiles(j.files); setBranches(j.branches ?? []); setErr(null);
+    }).catch((e) => setErr(String(e)));
+  }, [state.runId, published, wh.branches.length]);
+  const openFile = (key: string) => fetch(`/api/runs/${state.runId}/warehouse/file?key=${encodeURIComponent(key)}`)
+    .then((r) => r.json()).then((j) => j.text !== undefined ? setOpen(j) : setErr(j.error));
+  const label = (path: string) => path === "foundation" ? "foundation" : `${wh.published.find((p) => p.path === path)?.rival?.replace(/-[a-z0-9]+$/, "") ?? "bundle"} · ${path.slice(8, 16)}`;
+  const groups = new Map<string, { key: string; size: number }[]>();
+  for (const f of files ?? []) { const g = f.key.split("/").slice(0, -1).join("/"); groups.set(g, [...(groups.get(g) ?? []), f]); }
+  const cp = wh.checkpoints[0];
+  return (
+    <aside className="inspector">
+      <div className="insp-head">
+        <div><div className="insp-role">Warehouse · Archil disk</div><div className="insp-name">{wh.disk}</div></div>
+        <span className="phase ph-ready">{wh.kind}</span>
+      </div>
+      <p className="blurb">{ROLE_BLURB.warehouse}</p>
+      <div className="facts">
+        <Fact k="disk id" v={wh.id} />
+        <Fact k="readers" v={`lab + arcade · ${wh.mount} read-only`} />
+        <Fact k="builders" v="no mount, no credential (they stay forkable)" />
+        {cp && <Fact k={`checkpoint "${cp.name}"`} v={`${cp.serverMs ?? cp.ms} ms on the server · ${cp.ms} ms wall`} hot />}
+        {wh.branches.map((b) => <Fact key={b.name} k={`branch "${b.name}"`} v={`${b.ms} ms from "${b.from}"`} hot />)}
+        {wh.retainedHours && <Fact k="after the run" v={`disk kept ${wh.retainedHours} h, then deleted`} />}
+      </div>
+
+      {wh.rewinds.length > 0 && <h4>Rewinds</h4>}
+      {wh.rewinds.map((r) => (
+        <div key={r.branch} className={`score ${r.playable ? "winner" : ""}`}>
+          <div><b>{r.style}</b> · {r.playable ? "⏪ rewound, playable again" : "rewind failed"}</div>
+          <div className="muted small">why: {r.reason}</div>
+          {r.playable && (
+            <div className="score-grid">
+              <span>branch from checkpoint</span><b>{r.branchMs} ms</b>
+              <span>mount branch in arcade</span><b>{r.mountMs} ms</b>
+              <span>until Chromium passes</span><b>{((r.playableMs ?? 0) / 1000).toFixed(1)} s</b>
+            </div>
+          )}
+          {r.error && <div className="error">{r.error}</div>}
+        </div>
+      ))}
+      {wh.chaos.map((c) => <div key={c.rival} className="note">Chaos monkey (demo switch): {c.style}: {c.what}.</div>)}
+
+      <h4>Verified reads</h4>
+      <ul className="tests">
+        {wh.verified.map((v, i) => (
+          <li key={i} className={v.match ? "passed" : "failed"}>
+            <span className="dot" /><span className="suite">{v.by.replace(/-[a-z0-9]+$/, "")}</span>
+            <code>{v.path.replace("/mnt/", "").slice(0, 34)}</code> · {v.got.slice(0, 10)} {v.match ? "=" : "≠"} {v.digest.slice(0, 10)} · {v.ms} ms
+          </li>
+        ))}
+        {wh.verified.length === 0 && <li className="muted">No reads yet.</li>}
+      </ul>
+
+      <h4>Files on the disk {branches.length > 0 && <span className="muted">· branches: {branches.join(", ")}</span>}</h4>
+      {err && <div className="error">{err}</div>}
+      {[...groups.entries()].map(([g, fs]) => (
+        <div key={g} className="tgroup">
+          <div className="muted small">{label(g)}</div>
+          <ul className="files">{fs.map((f) => (
+            <li key={f.key}><button className="linkish" onClick={() => openFile(f.key)}><code>{f.key.split("/").pop()}</code></button><span>{f.size.toLocaleString()} B</span></li>
+          ))}</ul>
+        </div>
+      ))}
+      {open && (
+        <div className="filebox">
+          <div className="filebox-head"><code>{open.key.length > 40 ? `…${open.key.slice(-38)}` : open.key}</code><button className="ghost" onClick={() => setOpen(null)}>close</button></div>
+          <div className="muted small">{open.bytes.toLocaleString()} bytes · sha256 {open.sha256.slice(0, 16)}… · read live from the Archil disk</div>
+          <pre>{open.text.slice(0, 6000)}{open.text.length > 6000 ? "\n…" : ""}</pre>
+        </div>
+      )}
     </aside>
   );
 }

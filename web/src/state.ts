@@ -15,7 +15,7 @@ export type Phase = "off" | "booting" | "ready" | "working" | "done" | "failed" 
 export interface MachineView {
   key: string;            // machine name (stable across booting -> ready)
   id?: string;            // sandbox id once ready
-  role: "workshop" | "rival" | "lab" | "arcade";
+  role: "workshop" | "rival" | "lab" | "arcade" | "warehouse";
   phase: Phase;
   status: string;
   style?: string;
@@ -31,12 +31,27 @@ export interface MachineView {
   files: Record<string, number>;
   usd?: number | null;
   note?: string;
+  mounts?: string[];
+  network?: string;
+  rewound?: boolean;
+  chaos?: boolean;
+}
+
+export interface WarehouseView {
+  id: string; disk: string; label: string; kind: string; mount: string; createMs: number;
+  published: { at: number; path: string; digest: string; by: string; rival?: string; bytes: number; ms: number; files: { name: string; bytes: number }[] }[];
+  checkpoints: { at: number; name: string; digest: string; ms: number; serverMs: number | null }[];
+  branches: { at: number; name: string; from: string; ms: number; purpose: string }[];
+  verified: { at: number; by: string; path: string; digest: string; got: string; match: boolean; ms: number }[];
+  rewinds: { at: number; rival: string; style: string; from?: string | null; to?: string; branch: string; branchMs?: number; mountMs?: number; playableMs?: number; playable: boolean; reason: string; error?: string }[];
+  chaos: { at: number; rival: string; style: string; what: string }[];
+  retainedHours?: number;
 }
 
 export interface TestView { at: number; digest: string; rival: string; suite: string; name: string; status: string; message?: string; ms?: number }
 export interface Parcel { seq: number; at: number; from: string; to: string; digest: string; rival?: string }
 export interface Frame { digest: string; rival: string; frame: string; url: string; at: number }
-export interface Score { rival: string; style: string; digest: string; gates: boolean; pass_rate: number; contract: any; hidden: any; browser: any; critic: any }
+export interface Score { rival: string; style: string; digest: string; gates: boolean; pass_rate: number; contract: any; hidden: any; browser: any; critic: any; rewound?: boolean }
 
 export interface CityState {
   runId?: string;
@@ -53,6 +68,7 @@ export interface CityState {
   scores: Score[];
   artifacts: { digest: string; rival?: string; label?: string; attempt?: number; at: number }[];
   examiner?: { tests: number; note?: string; writing?: boolean };
+  warehouse?: WarehouseView;
   winner?: Score & { play_url?: string };
   share?: string;
   usage?: { total_usd: number | null };
@@ -89,7 +105,49 @@ export function reduce(prev: CityState, e: CityEvent): CityState {
       break;
     case "machine.booting":
       s.machines[p.name] = { key: p.name, role: p.role, phase: "booting", status: "booting microVM", image: p.image,
-                             vcpu: p.vcpu, memMiB: p.memMiB, bornAt: e.elapsed_ms, actions: [], files: {} };
+                             vcpu: p.vcpu, memMiB: p.memMiB, bornAt: e.elapsed_ms, actions: [], files: {}, mounts: p.mounts };
+      break;
+    case "machine.network":
+      touch(s, key, { network: p.error ? `open (lock failed: ${p.error})` : `${p.policy} · locked in ${p.ms} ms` });
+      break;
+    case "warehouse.created":
+      s.idToKey[p.id] = "warehouse";
+      s.warehouse = { id: p.id, disk: p.disk, label: p.label, kind: p.kind, mount: p.mount, createMs: p.ms,
+                      published: [], checkpoints: [], branches: [], verified: [], rewinds: [], chaos: [] };
+      s.machines.warehouse = { key: "warehouse", id: p.id, role: "warehouse", phase: "ready", status: `disk ${p.disk}`,
+                               bornAt: e.elapsed_ms, actions: [], files: {} };
+      break;
+    case "warehouse.published":
+      if (s.warehouse) s.warehouse = { ...s.warehouse, published: [...s.warehouse.published, { at: e.elapsed_ms, path: p.path, digest: p.digest, by: p.by, rival: p.rival, bytes: p.bytes, ms: p.ms, files: p.files ?? [] }] };
+      touch(s, "warehouse", { phase: "working", status: `stored ${p.path.split("/")[0]} ${String(p.digest).slice(0, 8)}` });
+      break;
+    case "warehouse.checkpoint":
+      if (s.warehouse) s.warehouse = { ...s.warehouse, checkpoints: [...s.warehouse.checkpoints, { at: e.elapsed_ms, name: p.name, digest: p.digest, ms: p.ms, serverMs: p.server_ms }] };
+      touch(s, "warehouse", { phase: "working", status: `checkpoint "${p.name}" · ${p.server_ms ?? p.ms} ms` });
+      s.headline = `Checkpointed the foundation on the Archil disk in ${p.server_ms ?? p.ms} ms`;
+      break;
+    case "warehouse.branch":
+      if (s.warehouse) s.warehouse = { ...s.warehouse, branches: [...s.warehouse.branches, { at: e.elapsed_ms, name: p.name, from: p.from, ms: p.ms, purpose: p.purpose }] };
+      touch(s, "warehouse", { phase: "working", status: `branch "${p.name}" · ${p.ms} ms` });
+      break;
+    case "warehouse.verified":
+      if (s.warehouse) s.warehouse = { ...s.warehouse, verified: [...s.warehouse.verified, { at: e.elapsed_ms, by: p.by, path: p.path, digest: p.digest, got: p.got, match: p.match, ms: p.ms }] };
+      touch(s, key, { status: `read ${String(p.digest).slice(0, 8)} from the warehouse · digest ${p.match ? "matches" : "MISMATCH"}` });
+      break;
+    case "chaos.injected":
+      if (s.warehouse) s.warehouse = { ...s.warehouse, chaos: [...s.warehouse.chaos, { at: e.elapsed_ms, rival: p.rival, style: p.style, what: p.what }] };
+      touch(s, key, { chaos: true, status: "chaos monkey broke the renderer" });
+      break;
+    case "rival.rewound":
+      if (s.warehouse) s.warehouse = { ...s.warehouse, rewinds: [...s.warehouse.rewinds, { at: e.elapsed_ms, rival: p.rival, style: p.style, from: p.from_digest, to: p.to_digest,
+        branch: p.branch, branchMs: p.branch_ms, mountMs: p.mount_ms, playableMs: p.playable_ms, playable: p.playable, reason: p.reason, error: p.error }] };
+      touch(s, key ?? p.rival, { rewound: !!p.playable, phase: p.playable ? "done" : "failed",
+        status: p.playable ? `rewound to the foundation · playable in ${(p.playable_ms / 1000).toFixed(1)} s` : `rewind failed: ${p.error ?? p.reason}` });
+      s.headline = p.playable ? `${p.style} broke, so it was rewound from the checkpoint and plays again` : `${p.style} could not be rewound`;
+      break;
+    case "warehouse.closed":
+      if (s.warehouse) s.warehouse = { ...s.warehouse, retainedHours: p.retained_hours };
+      touch(s, "warehouse", { phase: "done", status: `kept ${p.retained_hours} h for browsing` });
       break;
     case "machine.ready":
       s.idToKey[p.id] = p.name;
@@ -109,7 +167,7 @@ export function reduce(prev: CityState, e: CityEvent): CityState {
       s.machines[p.name] = { key: p.name, id: p.to, role: "rival", phase: "ready", status: "forked", style: p.style,
                              forkMs: p.fork_ms, forkedFrom: keyOf(s, p.from), bornAt: e.elapsed_ms, actions: [],
                              files: { ...(parent?.files ?? {}) }, vcpu: parent?.vcpu, memMiB: parent?.memMiB,
-                             image: parent?.image, kernel: parent?.kernel };
+                             image: parent?.image, kernel: parent?.kernel, network: parent?.network ? `${parent.network.split(" · ")[0]} · inherited from the workshop` : undefined };
       break;
     }
     case "machine.parked":
@@ -140,6 +198,7 @@ export function reduce(prev: CityState, e: CityEvent): CityState {
       s.parcels = [...s.parcels, { seq: e.seq, at: e.elapsed_ms, from: keyOf(s, p.from)!, to: keyOf(s, p.to)!, digest: p.digest, rival: p.rival }];
       if (keyOf(s, p.to)?.startsWith("lab")) s.headline = "The test lab is judging a rival…";
       if (keyOf(s, p.to)?.startsWith("arcade")) s.headline = "The arcade is playing each game in Chromium…";
+      if (keyOf(s, p.to) === "warehouse") s.headline = "Publishing a build to the warehouse disk…";
       break;
     case "test.completed":
       s.tests = [...s.tests, { at: e.elapsed_ms, digest: p.digest, rival: p.rival, suite: p.suite, name: p.name, status: p.status, message: p.message, ms: p.ms }];

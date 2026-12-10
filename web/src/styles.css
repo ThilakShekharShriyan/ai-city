@@ -133,3 +133,26 @@ h4 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spac
 
 @media (max-width: 900px) { .stage { grid-template-columns: 1fr; } .inspector { max-height: 40vh; } .badges { display: none; } }
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+
+/* access + errors (public hosting) */
+.ask.with-code { grid-template-columns: 1fr 150px auto; }
+.ask input.code { font: 13px var(--mono); }
+.build-error { grid-column: 1 / -1; color: var(--coral); font-size: 12px; font-family: var(--mono); }
+.headline .build-error { margin-left: 8px; }
+.headline.closed { color: var(--muted); }
+
+/* warehouse inspector */
+.linkish { background: none; border: 0; padding: 0; color: var(--amber); cursor: pointer; }
+.linkish:hover code { text-decoration: underline; }
+.filebox { margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: #0a101c; }
+.filebox-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.filebox pre { max-height: 260px; overflow: auto; font: 11px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; color: #cfd8e6; }
+.tl-mark.m-checkpoint { background: var(--amber); height: 16px; top: 2px; border-radius: 50%; width: 10px; margin-left: -5px; }
+.tl-mark.m-branch { background: #ffd9a0; }
+.tl-mark.m-rewind { background: var(--coral); height: 18px; top: 1px; width: 8px; }
+.tl-mark.m-chaos { background: #c86bff; }
+.tl-mark.m-verified { background: #3b6b5c; height: 6px; top: 7px; }
+.tl-legend .tl-mark.m-checkpoint { color: var(--amber); } .tl-legend .tl-mark.m-rewind { color: var(--coral); }
+.chaos { grid-column: 1 / -1; font-size: 12px; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; justify-self: start; }
+.chaos select { background: #0a101c; color: var(--ivory); border: 1px solid var(--line); border-radius: 6px; font: 12px var(--sans); padding: 2px 4px; }
+.stats .hot { border-color: #6b3a36; } .stats .hot b { color: var(--coral); }

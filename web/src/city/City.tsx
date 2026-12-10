@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html, OrthographicCamera, RoundedBox } from "@react-three/drei";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import type { CityState, MachineView, Parcel } from "../state";
+import type { CityState, MachineView, Parcel, WarehouseView } from "../state";
 
 export const PALETTE = {
   midnight: "#101827", slate: "#33445B", ivory: "#F4EBDD", amber: "#FFBC66", mint: "#69D9B0", coral: "#FF786F",
@@ -12,7 +12,7 @@ const STYLE_ACCENT: Record<string, string> = {
 };
 
 type V3 = [number, number, number];
-const HOME: Record<string, V3> = { workshop: [-5.0, 0, -3.2], lab: [3.6, 0, -3.4], arcade: [6.8, 0, 3.6] };
+const HOME: Record<string, V3> = { workshop: [-5.0, 0, -3.2], lab: [3.9, 0, -3.4], arcade: [6.8, 0, 3.6], warehouse: [-0.4, 0, -3.9] };
 
 export function positionOf(m: MachineView, all: MachineView[]): V3 {
   if (m.role !== "rival") return HOME[m.role];
@@ -72,7 +72,8 @@ function Label({ m, selected, y }: { m: MachineView; selected: boolean; y: numbe
   const [ready, setReady] = useState(false);
   useEffect(() => { const id = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(id); }, []);
   if (!ready) return null;
-  const title = m.role === "rival" ? m.style ?? m.key : m.role === "lab" ? "Test Lab" : m.role === "arcade" ? "Arcade" : "Workshop";
+  const title = m.role === "rival" ? `${m.rewound ? "⏪ " : ""}${m.style ?? m.key}` : m.role === "lab" ? "Test Lab" : m.role === "arcade" ? "Arcade"
+    : m.role === "warehouse" ? "Warehouse · Archil disk" : "Workshop";
   return (
     <Html position={[0, y, 0]} center distanceFactor={undefined} zIndexRange={[10, 0]}>
       <div className={`tag ${selected ? "sel" : ""} ph-${m.phase}`}>
@@ -99,8 +100,8 @@ function useSpawn(m: MachineView, target: V3, from?: V3) {
   return g;
 }
 
-function Building({ m, all, selected, onSelect, frameUrl, winner }: {
-  m: MachineView; all: MachineView[]; selected: boolean; onSelect: (k: string) => void; frameUrl?: string; winner: boolean;
+function Building({ m, all, selected, onSelect, frameUrl, winner, wh }: {
+  m: MachineView; all: MachineView[]; selected: boolean; onSelect: (k: string) => void; frameUrl?: string; winner: boolean; wh?: WarehouseView;
 }) {
   const pos = positionOf(m, all);
   const parent = m.forkedFrom ? all.find((x) => x.key === m.forkedFrom) : undefined;
@@ -153,13 +154,65 @@ function Building({ m, all, selected, onSelect, frameUrl, winner }: {
       )}
       {m.role === "lab" && <Lab m={m} all={all} body={body} selected={selected} />}
       {m.role === "arcade" && <Arcade m={m} body={body} selected={selected} frameUrl={frameUrl} winner={winner} />}
-      <Label m={m} selected={selected} y={m.role === "rival" ? 3.3 : m.role === "lab" ? 3.2 : 3.4} />
+      {m.role === "warehouse" && wh && <WarehouseSilo m={m} wh={wh} />}
+      <Label m={m} selected={selected} y={m.role === "rival" ? 3.3 : m.role === "lab" ? 3.2 : m.role === "warehouse" ? 3.0 : 3.4} />
       {outline && (
         <mesh position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry args={[2.0, 2.18, 48]} />
           <meshBasicMaterial color={selected ? PALETTE.amber : PALETTE.ivory} transparent opacity={0.8} />
         </mesh>
       )}
+    </group>
+  );
+}
+
+/** The warehouse: a stack of disk platters. Rings pulse on writes, a shockwave marks each checkpoint,
+ *  and every branch appears as a small satellite disk (coral when it was used to rewind a rival). */
+function WarehouseSilo({ m, wh }: { m: MachineView; wh: WarehouseView }) {
+  const rings = useRef<THREE.MeshStandardMaterial[]>([]);
+  const wave = useRef<THREE.Mesh>(null);
+  const waveStart = useRef<number | null>(null);
+  const seenCp = useRef(0);
+  useFrame(({ clock }) => {
+    const t = clock.getElapsedTime();
+    const busy = m.phase === "working";
+    rings.current.forEach((mat, i) => { if (mat) mat.emissiveIntensity = (busy ? 1.6 : 0.8) + (busy ? 0.8 * Math.sin(t * 6 + i) : 0.2 * Math.sin(t * 1.5 + i)); });
+    if (wh.checkpoints.length > seenCp.current) { seenCp.current = wh.checkpoints.length; waveStart.current = t; }
+    if (wave.current) {
+      const k = waveStart.current === null ? 1 : (t - waveStart.current) / 1.4;
+      wave.current.visible = k < 1;
+      wave.current.scale.setScalar(1 + k * 3.5);
+      (wave.current.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.8 * (1 - k));
+    }
+  });
+  const dim = m.phase === "done" ? 0.75 : 1;
+  return (
+    <group>
+      <mesh position={[0, 0.15, 0]} castShadow><cylinderGeometry args={[1.45, 1.55, 0.3, 40]} /><meshStandardMaterial color="#2b3a58" /></mesh>
+      {[0, 1, 2, 3].map((i) => (
+        <group key={i} position={[0, 0.55 + i * 0.5, 0]}>
+          <mesh castShadow><cylinderGeometry args={[1.2, 1.2, 0.34, 40]} /><meshStandardMaterial color={new THREE.Color("#8fa3c4").multiplyScalar(dim)} metalness={0.4} roughness={0.35} /></mesh>
+          <mesh position={[0, 0.18, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[0.55, 1.18, 40]} />
+            <meshStandardMaterial ref={(r) => { if (r) rings.current[i] = r; }} color="#0d1626" emissive={PALETTE.mint} emissiveIntensity={0.8} side={THREE.DoubleSide} />
+          </mesh>
+        </group>
+      ))}
+      <mesh position={[0, 2.5, 0]}><cylinderGeometry args={[0.18, 0.18, 0.4, 16]} /><meshStandardMaterial color={PALETTE.amber} emissive={PALETTE.amber} emissiveIntensity={1.2} /></mesh>
+      <mesh ref={wave} position={[0, 0.06, 0]} rotation={[-Math.PI / 2, 0, 0]} visible={false}>
+        <ringGeometry args={[1.5, 1.62, 64]} />
+        <meshBasicMaterial color={PALETTE.amber} transparent opacity={0} />
+      </mesh>
+      {wh.branches.map((b, i) => {
+        const a = -0.9 + i * 0.9;
+        const rewind = b.name.startsWith("rewind");
+        return (
+          <group key={b.name} position={[Math.cos(a) * 2.1, 0, Math.sin(a) * 2.1 + 0.3]}>
+            <mesh position={[0, 0.25, 0]} castShadow><cylinderGeometry args={[0.38, 0.38, 0.5, 24]} /><meshStandardMaterial color="#8fa3c4" /></mesh>
+            <mesh position={[0, 0.51, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.34, 24]} /><meshStandardMaterial color="#111" emissive={rewind ? PALETTE.coral : PALETTE.amber} emissiveIntensity={1.8} /></mesh>
+          </group>
+        );
+      })}
     </group>
   );
 }
@@ -324,7 +377,8 @@ export function City({ state, selected, onSelect }: { state: CityState; selected
       {all.map((m) => (
         <Building key={m.key} m={m} all={all} selected={selected === m.key} onSelect={onSelect}
           frameUrl={m.role === "arcade" ? frameUrl : undefined}
-          winner={!!state.winner && (m.role === "arcade" || m.key === state.winner.rival)} />
+          winner={!!state.winner && (m.role === "arcade" || m.key === state.winner.rival)}
+          wh={m.role === "warehouse" ? state.warehouse : undefined} />
       ))}
       {lab && <LabLamps state={state} m={lab} all={all} />}
       {recentParcels.map((p) => {

@@ -1,17 +1,18 @@
 // Headless run from the terminal: npm run city -- "a neon breakout where bricks fight back"
 import "../server/env.ts";
-import { randomUUID } from "node:crypto";
-import { createRun, bus, failOrphanedRuns, activeRunIds, type CityEvent } from "../server/store.ts";
+import { createRun, bus, failOrphanedRuns, activeRunIds, type CityEvent, newRunId } from "../server/store.ts";
 import { runCity } from "../server/orchestrator.ts";
 import { pickBackend } from "../server/machines.ts";
 
-const prompt = process.argv.slice(2).join(" ") || "neon snake";
+const args = process.argv.slice(2);
+const chaos = args.find((a) => a.startsWith("--chaos="))?.slice(8);
+const prompt = args.filter((a) => !a.startsWith("--")).join(" ") || "neon snake";
 failOrphanedRuns();
 const backend = pickBackend();
 const cleaned = await backend.cleanup(activeRunIds());
 if (cleaned) console.log(`cleaned up ${cleaned} leftover machines`);
 
-const id = `run_${Date.now().toString(36)}${randomUUID().slice(0, 4)}`;
+const id = newRunId();
 createRun(id, prompt, backend.kind);
 const names = new Map<string, string>();
 bus.on(`run:${id}`, (e: CityEvent) => {
@@ -23,5 +24,5 @@ bus.on(`run:${id}`, (e: CityEvent) => {
   const brief = JSON.stringify(p).slice(0, 160);
   console.log(`${t}  #${String(e.seq).padStart(3)}  ${e.type.padEnd(16)} ${who.padEnd(22)} ${brief}`);
 });
-await runCity(id, prompt);
+await runCity(id, prompt, chaos ? { chaos } : {});
 console.log(`\nrun ${id} done`);

@@ -8,9 +8,12 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile, rm, cp } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
+import { symlink } from "node:fs/promises";
+import type { MountSpec } from "./warehouse.ts";
 
 export type Role = "workshop" | "rival" | "lab" | "arcade";
 
+export interface ExecOpts { cwd?: string; timeoutSeconds?: number; env?: Record<string, string> }
 export interface ExecResult { exitCode: number; stdout: string; stderr: string; ms: number }
 
 export interface Machine {
@@ -19,13 +22,15 @@ export interface Machine {
   role: Role;
   /** Absolute path of the working root inside the machine. */
   root: string;
-  exec(command: string, opts?: { cwd?: string; timeoutSeconds?: number }): Promise<ExecResult>;
+  exec(command: string, opts?: ExecOpts): Promise<ExecResult>;
   upload(path: string, body: Uint8Array | string): Promise<void>;
   download(path: string): Promise<Uint8Array | null>;
   fork(name: string, role: Role): Promise<{ machine: Machine; ms: number }>;
   /** Snapshot CPU + memory once so several forks can branch from the same saved moment. */
   pause(): Promise<number>;
   resume(): Promise<number>;
+  /** Deny all outbound traffic except Archil storage (mounts keep working). Returns ms, or null if unsupported. */
+  lockNetwork(): Promise<number | null>;
   retire(): Promise<void>;
   usageUsd(): Promise<number | null>;
 }
@@ -37,6 +42,7 @@ export interface CreateSpec {
   image: string;
   vcpu: number;
   memMiB: number;
+  mounts?: MountSpec[];
 }
 
 export interface Backend {
@@ -77,9 +83,9 @@ class ArchilMachine implements Machine {
   get id() { return this.sb.id; }
   get name() { return this.sb.name; }
 
-  async exec(command: string, opts: { cwd?: string; timeoutSeconds?: number } = {}): Promise<ExecResult> {
+  async exec(command: string, opts: ExecOpts = {}): Promise<ExecResult> {
     const t0 = Date.now();
-    const r = await this.sb.exec(command, { cwd: opts.cwd ?? this.root, timeoutSeconds: opts.timeoutSeconds ?? 120 });
+    const r = await this.sb.exec(command, { cwd: opts.cwd ?? this.root, timeoutSeconds: opts.timeoutSeconds ?? 120, ...(opts.env ? { env: opts.env } : {}) } as any);
     return { exitCode: r.exitCode ?? (r.status === "completed" ? 0 : 1), stdout: r.stdout, stderr: r.stderr, ms: Date.now() - t0 };
   }
 
@@ -105,6 +111,11 @@ class ArchilMachine implements Machine {
   }
 
   async pause() { const t0 = Date.now(); await this.sb.pause(); return Date.now() - t0; }
+  async lockNetwork() {
+    const t0 = Date.now();
+    await this.sb.updateNetwork({ egress: { default: "deny", allow: ["*.archil.com"] } } as any);
+    return Date.now() - t0;
+  }
   async resume() { const t0 = Date.now(); await this.sb.resume(); return Date.now() - t0; }
 
   async retire() {
@@ -139,7 +150,8 @@ export class ArchilBackend implements Backend {
       labels: { app: "ai-city", run: spec.runId, role: spec.role },
       maxTtlSeconds: 3600,
       onTimeout: "delete",
-    });
+      ...(spec.mounts?.length ? { mounts: spec.mounts.map((m) => ({ disk: m.disk!, path: m.path, readOnly: m.readOnly })) } : {}),
+    } as any);
     const ms = Date.now() - t0;
     await sb.exec("mkdir -p /work", { cwd: "/" });
     return { machine: new ArchilMachine(sb, spec.role), ms };
@@ -169,13 +181,14 @@ class LocalMachine implements Machine {
   constructor(public name: string, public role: Role) {
     this.root = resolve(LOCAL_ROOT, this.id);
   }
-  private map(p: string) { return p.startsWith("/work") ? this.root + p.slice(5) : p; }
+  // /work and /mnt live inside the machine's folder; mounts are symlinks to the warehouse folder.
+  private map(p: string) { return p.startsWith("/work") ? this.root + p.slice(5) : p.startsWith("/mnt/") ? `${this.root}${p}` : p; }
 
-  exec(command: string, opts: { cwd?: string; timeoutSeconds?: number } = {}): Promise<ExecResult> {
+  exec(command: string, opts: ExecOpts = {}): Promise<ExecResult> {
     const t0 = Date.now();
-    const cmd = command.replaceAll("/work", this.root);
+    const cmd = command.replaceAll("/work", this.root).replaceAll("/mnt/", `${this.root}/mnt/`);
     return new Promise((done) => {
-      const child = spawn("bash", ["-lc", cmd], { cwd: this.map(opts.cwd ?? "/work"), env: process.env });
+      const child = spawn("bash", ["-lc", cmd], { cwd: this.map(opts.cwd ?? "/work"), env: { ...process.env, ...opts.env } });
       let stdout = "", stderr = "";
       child.stdout.on("data", (d) => (stdout += d));
       child.stderr.on("data", (d) => (stderr += d));
@@ -206,6 +219,7 @@ class LocalMachine implements Machine {
 
   async pause() { return 0; }
   async resume() { return 0; }
+  async lockNetwork() { return null; }
   async retire() { await rm(this.root, { recursive: true, force: true }); }
   async usageUsd() { return 0; }
 }
@@ -216,6 +230,11 @@ export class LocalBackend implements Backend {
     const t0 = Date.now();
     const m = new LocalMachine(spec.name, spec.role);
     await mkdir(m.root, { recursive: true });
+    for (const mt of spec.mounts ?? []) {
+      if (!mt.hostDir) continue;
+      await mkdir(dirname(`${m.root}${mt.path}`), { recursive: true });
+      await symlink(mt.hostDir, `${m.root}${mt.path}`);
+    }
     return { machine: m as Machine, ms: Date.now() - t0 };
   }
   async cleanup() { await rm(LOCAL_ROOT, { recursive: true, force: true }); return 0; }
