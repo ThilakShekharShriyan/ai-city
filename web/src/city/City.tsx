@@ -67,6 +67,11 @@ function Windows({ m, w, h, cols, rows, z, color }: { m: MachineView; w: number;
 }
 
 function Label({ m, selected, y }: { m: MachineView; selected: boolean; y: number }) {
+  // drei's <Html> creates its own React root; mounting it in the same commit as the Canvas's first
+  // objects can unmount that root mid-render (React 19). Mount one frame later.
+  const [ready, setReady] = useState(false);
+  useEffect(() => { const id = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(id); }, []);
+  if (!ready) return null;
   const title = m.role === "rival" ? m.style ?? m.key : m.role === "lab" ? "Test Lab" : m.role === "arcade" ? "Arcade" : "Workshop";
   return (
     <Html position={[0, y, 0]} center distanceFactor={undefined} zIndexRange={[10, 0]}>
@@ -126,7 +131,6 @@ function Building({ m, all, selected, onSelect, frameUrl, winner }: {
           ))}
           <Windows m={m} w={3.0} h={1.4} cols={6} rows={2} z={1.31} color={PALETTE.amber} />
           <mesh position={[0, 0.55, 1.31]}><planeGeometry args={[0.9, 1.1]} /><meshStandardMaterial color="#2a3448" /></mesh>
-          <Label m={m} selected={selected} y={3.4} />
         </>
       )}
       {m.role === "rival" && (
@@ -145,11 +149,11 @@ function Building({ m, all, selected, onSelect, frameUrl, winner }: {
             <meshStandardMaterial color="#0b0f1a" emissive={accent} emissiveIntensity={m.phase === "retired" ? 0.1 : winner ? 2.2 : 0.9} />
           </mesh>
           <Windows m={m} w={2.2} h={1.1} cols={4} rows={2} z={1.06} color={accent} />
-          <Label m={m} selected={selected} y={3.3} />
         </>
       )}
       {m.role === "lab" && <Lab m={m} all={all} body={body} selected={selected} />}
       {m.role === "arcade" && <Arcade m={m} body={body} selected={selected} frameUrl={frameUrl} winner={winner} />}
+      <Label m={m} selected={selected} y={m.role === "rival" ? 3.3 : m.role === "lab" ? 3.2 : 3.4} />
       {outline && (
         <mesh position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry args={[2.0, 2.18, 48]} />
@@ -169,7 +173,6 @@ function Lab({ m, all, body, selected }: { m: MachineView; all: MachineView[]; b
       </RoundedBox>
       <mesh position={[0, 1.75, 0]}><boxGeometry args={[3.35, 0.1, 2.75]} /><meshStandardMaterial color="#9aa5b4" /></mesh>
       <Windows m={m} w={2.8} h={1.0} cols={7} rows={2} z={1.31} color={PALETTE.mint} />
-      <Label m={m} selected={selected} y={3.2} />
     </>
   );
 }
@@ -226,7 +229,6 @@ function Arcade({ m, body, selected, frameUrl, winner }: { m: MachineView; body:
           <meshStandardMaterial color={i % 2 ? PALETTE.ivory : PALETTE.coral} />
         </mesh>
       ))}
-      <Label m={m} selected={selected} y={3.4} />
     </>
   );
 }

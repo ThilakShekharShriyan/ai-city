@@ -29,7 +29,7 @@ app.get("/api/config", async (c) => {
   const vault = await getVault().catch(() => null);
   return c.json({
     backend: backend.kind, vault: vault?.label ?? "unavailable", live: await hasModelCredentials(), model: MODEL,
-    preview_origin: PREVIEW_ORIGIN, rivals: Number(process.env.RIVALS ?? 3),
+    preview_origin: PREVIEW_ORIGIN, rivals: Number(process.env.RIVALS ?? 4),
   });
 });
 

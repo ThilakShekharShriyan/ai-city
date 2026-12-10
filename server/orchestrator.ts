@@ -49,7 +49,7 @@ export async function runCity(runId: string, prompt: string, opts: { rivals?: nu
   const backend = pickBackend();
   const vault = await getVault();
   const live = await hasModelCredentials();
-  const rivalsN = Math.max(1, Math.min(STYLES.length, opts.rivals ?? Number(process.env.RIVALS ?? 3)));
+  const rivalsN = Math.max(1, Math.min(STYLES.length, opts.rivals ?? Number(process.env.RIVALS ?? 4)));
   const showcase = live ? Object.keys(SHOWCASE).find((k) => SHOWCASE[k].test(prompt)) ?? null : "snake";
   const machines: Machine[] = [];   // creation order; retired in reverse (forks before parents)
   const t0 = Date.now();
@@ -61,6 +61,8 @@ export async function runCity(runId: string, prompt: string, opts: { rivals?: nu
     signal.throwIfAborted();
     emit(runId, "machine.booting", { role, name, image, vcpu, memMiB });
     const { machine, ms } = await backend.create({ name, role, runId, image, vcpu, memMiB });
+    // A cancel can land while create() is in flight, after cleanup already ran: retire it here.
+    if (signal.aborted) { await machine.retire().catch(() => {}); signal.throwIfAborted(); }
     machines.push(machine);
     const probe = await machine.exec("uname -sr && nproc && node --version", { timeoutSeconds: 60 });
     emit(runId, "machine.ready", { role, name, id: machine.id, create_ms: ms, kernel: probe.stdout.trim().split("\n")[0] }, machine.id);
@@ -84,7 +86,7 @@ export async function runCity(runId: string, prompt: string, opts: { rivals?: nu
         : await m.exec("mkdir -p /work/arcade && cd /work/arcade && npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.65.2 2>&1 | tail -3", { timeoutSeconds: 400 });
       if (setup.exitCode !== 0) throw new Error(`arcade setup failed: ${setup.stdout}${setup.stderr}`);
       await m.upload("/work/arcade/browser-check.mjs", await file("checks/browser-check.mjs"));
-      emit(runId, "machine.status", { text: "ready to play" }, m.id);
+      emit(runId, "machine.status", { text: "ready · Chromium installed" }, m.id);
       return m;
     })();
     arcadeP.catch(() => {});
@@ -159,10 +161,11 @@ export async function runCity(runId: string, prompt: string, opts: { rivals?: nu
     const forks = await Promise.all(STYLES.slice(0, rivalsN).map(async (style) => {
       signal.throwIfAborted();
       const { machine, ms } = await workshop.fork(`rival-${style.key}-${short}`, "rival");
+      machines.push(machine); // register for cleanup immediately, even if a sibling fork fails
       return { style, machine, ms };
     }));
+    signal.throwIfAborted();
     for (const { style, machine, ms } of forks) {
-      machines.push(machine);
       emit(runId, "machine.forked", { from: workshop.id, to: machine.id, name: machine.name, style: style.label, fork_ms: ms, pause_ms: pauseMs }, machine.id);
       entries.push({ rival: machine.name, style, machine, bundles: [], results: new Map(),
                      agent: base?.fork(machine, builderEvents(machine)) });

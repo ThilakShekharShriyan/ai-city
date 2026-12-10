@@ -97,7 +97,7 @@ export function reduce(prev: CityState, e: CityEvent): CityState {
       break;
     case "machine.status": {
       const working = !/^(ready|done)/.test(p.text);
-      touch(s, key, { status: p.text, ...(working ? { phase: "working" as Phase } : p.text === "done" ? { phase: "done" as Phase } : {}) });
+      touch(s, key, { status: p.text, phase: (working ? "working" : p.text === "done" ? "done" : "ready") as Phase });
       if (p.text.startsWith("forking")) s.headline = `Forking the workshop into ${s.styles.length} rivals…`;
       else if (p.text.startsWith("designing")) s.headline = "The workshop is designing the foundation…";
       else if (p.text.startsWith("building")) s.headline = "Rivals are building in parallel…";
