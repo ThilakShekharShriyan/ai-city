@@ -48,12 +48,12 @@ Numbers: use the ones from the run you record (they appear on screen). For aggre
 
 > AI City 🏙️ #ArchilHolidayHack
 >
-> Ask for any game. A Claude agent builds it in a microVM on @archildata, forks itself mid-run into 4 rival studios, and hidden tests + real Chromium pick the winner. A broken rival is rewound from a disk checkpoint in ~6 s.
+> Ask for any game: a Claude agent builds it in a microVM on @archildata, forks itself mid-run into 4 rivals, and hidden tests + Chromium pick the winner. Broken rivals rewind from a disk checkpoint.
 >
 > 🎥 <YouTube link>
 > 💻 <GitHub link>
 
-About 306 characters (X counts each link as 23), under the 280 limit.
+About 285 characters as X counts them (links count as 23, emoji as 2), under the 280 limit.
 
 ## Submission checklist
 
