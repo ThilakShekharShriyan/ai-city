@@ -46,16 +46,14 @@ Numbers: use the ones from the run you record (they appear on screen). For aggre
 
 ## X post
 
-> I built AI City for #ArchilHolidayHack 🏙️
+> AI City 🏙️ #ArchilHolidayHack
 >
-> Ask for any game → a Claude agent builds it in a Firecracker microVM on @archildata, forks itself *while running* into 4 rival studios, and hidden tests plus a real Chromium pick the winner.
->
-> When a rival breaks, the city rewinds it from a disk checkpoint: branch ~100 ms, playable again in ~6 s.
+> Ask for any game. A Claude agent builds it in a microVM on @archildata, forks itself mid-run into 4 rival studios, and hidden tests + real Chromium pick the winner. A broken rival is rewound from a disk checkpoint in ~6 s.
 >
 > 🎥 <YouTube link>
 > 💻 <GitHub link>
 
-(Under 280 characters without the links? Check before posting; trim the rewind line if needed.)
+About 306 characters (X counts each link as 23), under the 280 limit.
 
 ## Submission checklist
 
