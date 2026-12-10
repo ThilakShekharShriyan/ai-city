@@ -11,7 +11,8 @@
     "web": "vite",
     "build": "vite build",
     "dev": "node --run server & node --run web",
-    "doctor": "tsx scripts/doctor.ts"
+    "doctor": "tsx scripts/doctor.ts",
+    "spike:warehouse": "tsx scripts/warehouse-spike.ts"
   },
   "keywords": [],
   "author": "",
