@@ -235,7 +235,7 @@ export function App() {
         <Timeline state={state} onSelect={setSelected} />
         <div className="runs">
           <span>Past runs:</span>
-          {runs.slice(0, 8).map((r) => (
+          {runs.filter((r, i, all) => all.findIndex((x) => x.prompt.trim().toLowerCase() === r.prompt.trim().toLowerCase()) === i).slice(0, 8).map((r) => (
             <span key={r.id} className={`run ${r.status}`}>
               <button onClick={() => replay(r.id)} title={r.prompt}>{r.prompt.slice(0, 28)}</button>
               {r.status === "running" && <button className="mini" onClick={() => follow(r.id)}>live</button>}
