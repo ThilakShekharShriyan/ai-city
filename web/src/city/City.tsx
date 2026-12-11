@@ -16,7 +16,10 @@ const HOME: Record<string, V3> = { workshop: [-5.0, 0, -3.2], lab: [3.9, 0, -3.4
 
 export function positionOf(m: MachineView, all: MachineView[]): V3 {
   if (m.role !== "rival") return HOME[m.role];
-  const rivals = all.filter((x) => x.role === "rival");
+  // A rewind's fresh fork stands in the slot of the rival it replaced; replaced rivals leave the street.
+  const order = all.filter((x) => x.role === "rival" && !x.slotKey).map((x) => x.key);
+  const rivals = all.filter((x) => x.role === "rival" && !x.replacedBy)
+    .sort((a, b) => order.indexOf(a.slotKey ?? a.key) - order.indexOf(b.slotKey ?? b.key));
   const i = rivals.findIndex((x) => x.key === m.key);
   const n = Math.max(rivals.length, 1);
   const span = 3.9;
@@ -119,7 +122,7 @@ function Building({ m, all, selected, onSelect, frameUrl, winner, wh }: {
   const g = useSpawn(m, pos, parent ? positionOf(parent, all) : undefined);
   const [hover, setHover] = useState(false);
   const accent = m.style ? STYLE_ACCENT[m.style] ?? PALETTE.amber : PALETTE.amber;
-  const dim = m.phase === "retired" ? 0.55 : 1;
+  const dim = m.phase === "retired" && !winner ? 0.55 : 1;
   const body = new THREE.Color(m.role === "lab" ? "#cfd6df" : m.role === "arcade" ? "#1b2438" : "#55698c").multiplyScalar(dim);
   const handlers = {
     onClick: (e: any) => { e.stopPropagation(); onSelect(m.key); },
@@ -158,7 +161,7 @@ function Building({ m, all, selected, onSelect, frameUrl, winner, wh }: {
           ))}
           <mesh position={[0, 2.55, 0]}>
             <boxGeometry args={[1.6, 0.34, 0.08]} />
-            <meshStandardMaterial color="#0b0f1a" emissive={accent} emissiveIntensity={m.phase === "retired" ? 0.1 : winner ? 2.2 : 0.9} />
+            <meshStandardMaterial color="#0b0f1a" emissive={accent} emissiveIntensity={winner ? 2.2 : m.phase === "retired" ? 0.1 : 0.9} />
           </mesh>
           <Windows m={m} w={2.2} h={1.1} cols={4} rows={2} z={1.06} color={accent} />
         </>
@@ -368,7 +371,8 @@ function Fit() {
 }
 
 export function City({ state, selected, onSelect }: { state: CityState; selected?: string; onSelect: (k?: string) => void }) {
-  const all = Object.values(state.machines);
+  const everyone = Object.values(state.machines);
+  const all = everyone.filter((m) => !m.replacedBy);
   const byKey = (k: string) => state.machines[k];
   const recentParcels = state.parcels.filter((p) => state.now - p.at < 2500 || state.parcels.length - state.parcels.indexOf(p) <= 1);
   const winnerFrame = state.winner && state.frames.filter((f) => f.digest === state.winner!.digest).at(-1);

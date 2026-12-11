@@ -30,7 +30,8 @@ export interface Machine {
   pause(): Promise<number>;
   resume(): Promise<number>;
   /** Deny all outbound traffic except Archil storage (mounts keep working). Returns ms, or null if unsupported. */
-  lockNetwork(): Promise<number | null>;
+  /** Deny all outbound traffic; with storage=true, still allow Archil's disk endpoints (for mounts). */
+  lockNetwork(storage: boolean): Promise<number | null>;
   retire(): Promise<void>;
   usageUsd(): Promise<number | null>;
 }
@@ -111,9 +112,9 @@ class ArchilMachine implements Machine {
   }
 
   async pause() { const t0 = Date.now(); await this.sb.pause(); return Date.now() - t0; }
-  async lockNetwork() {
+  async lockNetwork(storage: boolean) {
     const t0 = Date.now();
-    await this.sb.updateNetwork({ egress: { default: "deny", allow: ["*.archil.com"] } } as any);
+    await this.sb.updateNetwork({ egress: { default: "deny", allow: storage ? ["mount.*.archil.com", "data.*.archil.com"] : [] } } as any);
     return Date.now() - t0;
   }
   async resume() { const t0 = Date.now(); await this.sb.resume(); return Date.now() - t0; }
@@ -188,7 +189,7 @@ class LocalMachine implements Machine {
     const t0 = Date.now();
     const cmd = command.replaceAll("/work", this.root).replaceAll("/mnt/", `${this.root}/mnt/`);
     return new Promise((done) => {
-      const child = spawn("bash", ["-lc", cmd], { cwd: this.map(opts.cwd ?? "/work"), env: { ...process.env, ...opts.env } });
+      const child = spawn("bash", ["-lc", cmd], { cwd: this.map(opts.cwd ?? "/work"), env: { ...LOCAL_ENV(), ...opts.env } });
       let stdout = "", stderr = "";
       child.stdout.on("data", (d) => (stdout += d));
       child.stderr.on("data", (d) => (stderr += d));
@@ -219,7 +220,7 @@ class LocalMachine implements Machine {
 
   async pause() { return 0; }
   async resume() { return 0; }
-  async lockNetwork() { return null; }
+  async lockNetwork(_storage: boolean) { return null; }
   async retire() { await rm(this.root, { recursive: true, force: true }); }
   async usageUsd() { return 0; }
 }
@@ -244,4 +245,10 @@ export function pickBackend(): Backend {
   if (process.env.AI_CITY_BACKEND === "local") return new LocalBackend();
   if (process.env.ARCHIL_API_KEY) return new ArchilBackend();
   return new LocalBackend();
+}
+
+/** Local-mode child processes get a minimal environment: never the host's API keys. */
+function LOCAL_ENV(): Record<string, string> {
+  const keep = ["PATH", "HOME", "LANG", "TERM", "TMPDIR", "PLAYWRIGHT_BROWSERS_PATH"];
+  return Object.fromEntries(keep.filter((k) => process.env[k]).map((k) => [k, process.env[k]!]));
 }

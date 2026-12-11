@@ -64,5 +64,6 @@ export function getVault(): Promise<Vault> {
     const disk = existing ?? (await archil.createDisk({ name: DISK_NAME } as any)).disk;
     return new ArchilVault(disk);
   })();
+  vault.catch(() => { vault = null; }); // a transient Archil error must not break the server until restart
   return vault;
 }

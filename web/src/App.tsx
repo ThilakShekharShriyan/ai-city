@@ -82,6 +82,11 @@ export function App() {
     history.replaceState(null, "", `?replay=${runId}`);
     const j = await fetch(`/api/runs/${runId}/replay${fromVault ? "?source=vault" : ""}`).then((r) => r.json());
     const events: CityEvent[] = j.events ?? [];
+    // show what this run actually was: its prompt, and the chaos switch if it was on
+    const created = events.find((e) => e.type === "run.created")?.payload as any;
+    if (created?.prompt) setPrompt(created.prompt);
+    const chaosEv = events.find((e) => e.type === "chaos.injected")?.payload as any;
+    setChaos(chaosEv?.rival ? String(chaosEv.rival).split("-")[1] ?? "" : "");
     let i = 0;
     const tick = () => {
       if (i >= events.length) return;
@@ -201,24 +206,24 @@ export function App() {
           {state.status !== "idle" && <div className="headline-float">{state.prompt && <q>{state.prompt}</q>}<span>{state.headline}</span></div>}
           <div className="stats">
             <div><b>{stats.vms}</b><span>microVMs</span></div>
-            <div><b>{stats.forkMs ?? "—"}{stats.forkMs !== null && <small>ms</small>}</b><span>avg live fork</span></div>
-            <div><b>{cp ? (cp.serverMs ?? cp.ms) : "—"}{cp && <small>ms</small>}</b><span>disk checkpoint</span></div>
+            {stats.forkMs !== null && <div><b>{(stats.forkMs / 1000).toFixed(1)}<small>s</small></b><span>fork a VM (memory + disk)</span></div>}
+            {cp && <div><b>{cp.serverMs ?? cp.ms}<small>ms</small></b><span>disk checkpoint</span></div>}
             {rw && <div className="hot"><b>{((rw.playableMs ?? 0) / 1000).toFixed(1)}<small>s</small></b><span>rewind → playable</span></div>}
-            <div><b>{stats.passed}/{stats.tests}</b><span>checks passed</span></div>
-            <div><b>{state.usage?.total_usd != null ? `$${state.usage.total_usd.toFixed(3)}` : "—"}</b><span>compute cost</span></div>
+            {stats.tests > 0 && <div title="failed checks belong to builds that lost, or were broken on purpose by the chaos monkey"><b>{stats.passed}/{stats.tests}</b><span>checks passed</span></div>}
+            {state.usage?.total_usd != null && <div><b>${state.usage.total_usd.toFixed(3)}</b><span>Archil compute</span></div>}
           </div>
           {state.winner && playUrl && (
             <div className="win">
               <div className="win-title">{state.winner.style} wins</div>
               <div className="win-sub">digest <code>{state.winner.digest.slice(0, 12)}</code> · tested, played, verified</div>
               <button className="primary big" onClick={() => setPlaying(true)}>▶ Play</button>
-              {state.share && <a className="share" href={state.share} target="_blank" rel="noreferrer">share link (7 days, from the Archil disk)</a>}
+              {state.share && <a className="share" href={state.share} target="_blank" rel="noreferrer">source on the Archil disk (share link, 7 days)</a>}
             </div>
           )}
           {state.status === "idle" && (
             <div className="empty">
               <h1>Ask for any game.</h1>
-              <p>A workshop VM builds the foundation, then <b>forks itself while running</b> into rival builders. A sealed test lab and a
+              <p>A workshop VM builds the foundation, then <b>pauses mid-session and forks its whole VM</b> (memory + disk) into rival builders. A sealed test lab and a
                  Chromium arcade judge every rival. The winner is yours to play, and it stays playable after every machine shuts down.</p>
             </div>
           )}

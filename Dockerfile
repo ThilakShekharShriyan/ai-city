@@ -10,7 +10,7 @@ RUN npx vite build && npx tsc --noEmit -p .
 
 FROM node:24-slim
 WORKDIR /app
-ENV NODE_ENV=production PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 PORT=8787 PREVIEW_PORT=8788
+ENV NODE_ENV=production PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 PORT=8787 PREVIEW_PORT=8788 AI_CITY_HOST=0.0.0.0
 # tsx (a dev dependency) runs the TypeScript server, so keep the full install from the build stage.
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/web/dist ./web/dist

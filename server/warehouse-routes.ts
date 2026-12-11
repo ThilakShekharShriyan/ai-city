@@ -18,12 +18,18 @@ async function lookup(runId: string) {
 
 export const warehouseRoutes = new Hono();
 
+const listing = new Map<string, { files: any[]; branches: any; at: number }>();
+
 warehouseRoutes.get("/api/runs/:id/warehouse", async (c) => {
   const id = c.req.param("id");
   if (!/^run_[a-z0-9]+$/.test(id) || !getRun(id)) return c.json({ error: "no such run" }, 404);
   const wh = await lookup(id);
   if (!wh) return c.json({ error: "this run's warehouse has been cleaned up" }, 410);
-  const [files, branches] = await Promise.all([wh.list(), wh.branches()]);
+  // Listing is cached briefly so repeated requests can't hammer the Archil API.
+  const hit = listing.get(id);
+  const fresh = hit && Date.now() - hit.at < 10_000 ? hit : null;
+  const [files, branches] = fresh ? [fresh.files, fresh.branches] : await Promise.all([wh.list(), wh.branches()]);
+  if (!fresh) { if (listing.size > 500) listing.clear(); listing.set(id, { files, branches, at: Date.now() }); }
   return c.json({
     disk: wh.name, id: wh.id, kind: wh.kind,
     files: files.filter((f) => KEY_RE.test(f.key)).sort((a, b) => a.key.localeCompare(b.key)),

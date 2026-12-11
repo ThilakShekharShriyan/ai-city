@@ -155,3 +155,15 @@ export function eventsSince(runId: string, afterSeq = 0): CityEvent[] {
   const rows = db.prepare("SELECT * FROM events WHERE run_id = ? AND seq > ? ORDER BY seq").all(runId, afterSeq) as any[];
   return rows.map((r) => ({ ...r, payload: JSON.parse(r.payload) }));
 }
+
+/** True if this server produced a bundle with this digest (an artifact.created event). Cached, misses included. */
+const digestCache = new Map<string, boolean>();
+export function knownDigest(digest: string): boolean {
+  const hit = digestCache.get(digest);
+  if (hit !== undefined) return hit;
+  const row = db.prepare("select 1 from events where type = 'artifact.created' and payload like ? limit 1").get(`%"digest":"${digest}"%`);
+  const ok = !!row;
+  if (digestCache.size > 5000) digestCache.clear();
+  digestCache.set(digest, ok);
+  return ok;
+}

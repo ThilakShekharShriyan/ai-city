@@ -76,7 +76,7 @@ class ArchilWarehouse implements Warehouse {
   async mountBranch(branch: string, at: string) {
     this.token ??= await this.disk.createToken(`${this.disk.name}-reader`.slice(0, 60));
     return {
-      cmd: `mkdir -p ${at} && archil mount "$WH_DISK" ${at} --region "$WH_REGION" --branch ${branch}`,
+      cmd: `mkdir -p ${at} && archil mount "$WH_DISK" ${at} --region "$WH_REGION" --branch ${branch} --read-only`,
       env: { ARCHIL_MOUNT_TOKEN: this.token.token, WH_DISK: this.disk.id, WH_REGION: process.env.ARCHIL_REGION ?? "aws-us-east-1" },
     };
   }

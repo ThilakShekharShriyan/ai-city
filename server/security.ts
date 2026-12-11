@@ -81,6 +81,9 @@ export function visitorKey(addr: string): string {
 
 export function clientIp(c: Context): string {
   if (env("AI_CITY_TRUST_PROXY") === "1") {
+    // Fly sets Fly-Client-IP itself; a client can't forge it the way it can prepend to X-Forwarded-For.
+    const fly = c.req.header("fly-client-ip");
+    if (fly) return visitorKey(fly.trim().slice(0, 64));
     const xff = c.req.header("x-forwarded-for");
     if (xff) return visitorKey(xff.split(",")[0].trim().slice(0, 64));
   }
@@ -188,4 +191,4 @@ export function appCsp(previewOrigin: string) {
 
 export const PREVIEW_CSP =
   "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; " +
-  "connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors *";
+  "connect-src 'none'; form-action 'none'; base-uri 'none'; sandbox allow-scripts; frame-ancestors *";

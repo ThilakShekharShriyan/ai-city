@@ -32,6 +32,8 @@ export interface MachineView {
   usd?: number | null;
   note?: string;
   mounts?: string[];
+  replacedBy?: string;   // a rewind replaced this VM with a fresh fork of the workshop
+  slotKey?: string;      // this VM stands where that (replaced) rival stood
   network?: string;
   rewound?: boolean;
   chaos?: boolean;
@@ -43,7 +45,7 @@ export interface WarehouseView {
   checkpoints: { at: number; name: string; digest: string; ms: number; serverMs: number | null }[];
   branches: { at: number; name: string; from: string; ms: number; purpose: string }[];
   verified: { at: number; by: string; path: string; digest: string; got: string; match: boolean; ms: number }[];
-  rewinds: { at: number; rival: string; style: string; from?: string | null; to?: string; branch: string; branchMs?: number; mountMs?: number; playableMs?: number; playable: boolean; reason: string; error?: string }[];
+  rewinds: { at: number; rival: string; style: string; from?: string | null; to?: string; branch: string; forkMs?: number; vmDigest?: string; branchMs?: number; mountMs?: number; playableMs?: number; playable: boolean; reason: string; error?: string }[];
   chaos: { at: number; rival: string; style: string; what: string }[];
   retainedHours?: number;
 }
@@ -140,10 +142,10 @@ export function reduce(prev: CityState, e: CityEvent): CityState {
       break;
     case "rival.rewound":
       if (s.warehouse) s.warehouse = { ...s.warehouse, rewinds: [...s.warehouse.rewinds, { at: e.elapsed_ms, rival: p.rival, style: p.style, from: p.from_digest, to: p.to_digest,
-        branch: p.branch, branchMs: p.branch_ms, mountMs: p.mount_ms, playableMs: p.playable_ms, playable: p.playable, reason: p.reason, error: p.error }] };
+        branch: p.branch, forkMs: p.fork_ms, vmDigest: p.vm_digest, branchMs: p.branch_ms, mountMs: p.mount_ms, playableMs: p.playable_ms, playable: p.playable, reason: p.reason, error: p.error }] };
       touch(s, key ?? p.rival, { rewound: !!p.playable, phase: p.playable ? "done" : "failed",
-        status: p.playable ? `rewound to the foundation · playable in ${(p.playable_ms / 1000).toFixed(1)} s` : `rewind failed: ${p.error ?? p.reason}` });
-      s.headline = p.playable ? `${p.style} broke, so it was rewound from the checkpoint and plays again` : `${p.style} could not be rewound`;
+        status: p.playable ? `⏪ fresh fork of the foundation · playable in ${(p.playable_ms / 1000).toFixed(1)} s` : `rewind failed: ${p.error ?? p.reason}` });
+      s.headline = p.playable ? `${p.style} broke: Archil forked the foundation moment again, and it plays` : `${p.style} could not be rewound`;
       break;
     case "warehouse.closed":
       if (s.warehouse) s.warehouse = { ...s.warehouse, retainedHours: p.retained_hours };
@@ -167,7 +169,9 @@ export function reduce(prev: CityState, e: CityEvent): CityState {
       s.machines[p.name] = { key: p.name, id: p.to, role: "rival", phase: "ready", status: "forked", style: p.style,
                              forkMs: p.fork_ms, forkedFrom: keyOf(s, p.from), bornAt: e.elapsed_ms, actions: [],
                              files: { ...(parent?.files ?? {}) }, vcpu: parent?.vcpu, memMiB: parent?.memMiB,
-                             image: parent?.image, kernel: parent?.kernel, network: parent?.network ? `${parent.network.split(" · ")[0]} · inherited from the workshop` : undefined };
+                             image: parent?.image, kernel: parent?.kernel, network: parent?.network ? `${parent.network.split(" · ")[0]} · inherited from the workshop` : undefined,
+                             ...(p.replaces ? { slotKey: p.replaces, status: "forked from the foundation moment" } : {}) };
+      if (p.replaces && s.machines[p.replaces]) s.machines[p.replaces] = { ...s.machines[p.replaces], replacedBy: p.name };
       break;
     }
     case "machine.parked":

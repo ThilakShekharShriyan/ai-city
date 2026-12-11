@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // One run of AI City: a state machine that drives real machines and emits every step as an event.
 //
 //   workshop ──(builds foundation)──fork──▶ rival × N ──parcel──▶ test lab ──parcel──▶ arcade ──▶ winner
@@ -10,7 +11,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pickBackend, IMAGES, type Machine, type Role } from "./machines.ts";
-import { emit, updateRun, flushMirror, activeRunIds } from "./store.ts";
+import { emit, updateRun, flushMirror, activeRunIds, getRun } from "./store.ts";
 import { openWarehouse, cleanupWarehouses, WH_MOUNT, type Warehouse, type MountSpec } from "./warehouse.ts";
 import { getVault } from "./vault.ts";
 import { collect, BUNDLE_FILES, type Bundle } from "./bundle.ts";
@@ -50,9 +51,30 @@ export function cancelRun(runId: string) { controllers.get(runId)?.abort(new Err
 
 const FOUNDATION_CP = "foundation";
 
+const DEADLINE_MIN = Number(process.env.AI_CITY_RUN_DEADLINE_MIN ?? 40);
+
+/** Never throws: a run that can't even start is marked failed, so it doesn't hold a concurrency slot. */
 export async function runCity(runId: string, prompt: string, opts: { rivals?: number; chaos?: string } = {}) {
   const ac = new AbortController();
   controllers.set(runId, ac);
+  // Hard deadline: a stuck or runaway run is cancelled (and its machines retired) instead of spending until the TTL.
+  const deadline = setTimeout(() => ac.abort(new Error(`run deadline of ${DEADLINE_MIN} min reached`)), DEADLINE_MIN * 60_000);
+  try {
+    await runCityInner(runId, prompt, opts, ac);
+  } catch (err) {
+    const msg = String((err as Error)?.message ?? err);
+    console.error(`[run ${runId}]`, msg);
+    if (getRun(runId)?.status === "running") {
+      emit(runId, "run.failed", { reason: msg.slice(0, 600) });
+      updateRun(runId, { status: "failed" });
+    }
+  } finally {
+    clearTimeout(deadline);
+    controllers.delete(runId);
+  }
+}
+
+async function runCityInner(runId: string, prompt: string, opts: { rivals?: number; chaos?: string }, ac: AbortController) {
   const signal = ac.signal;
   const backend = pickBackend();
   const vault = await getVault();
@@ -95,11 +117,12 @@ export async function runCity(runId: string, prompt: string, opts: { rivals?: nu
       boot("lab", `lab-${short}`, IMAGES.node, 1, 1024, [w.readerMount()]),
     ]);
     // Builders and the lab never need the internet: deny all egress except Archil storage. Forks inherit it.
-    const lock = async (m: Machine) => {
-      const ms = await m.lockNetwork().catch((e) => { emit(runId, "machine.network", { policy: "open", error: String(e?.message ?? e) }, m.id); return undefined; });
-      if (ms !== undefined && ms !== null) emit(runId, "machine.network", { policy: "deny-all (Archil storage only)", ms }, m.id);
+    // Fails closed: if a lock can't be applied the run stops (and every machine is retired) rather than run open.
+    const lock = async (m: Machine, storage: boolean) => {
+      const ms = await m.lockNetwork(storage);
+      if (ms !== null) emit(runId, "machine.network", { policy: storage ? "deny-all (Archil storage only)" : "deny-all", ms }, m.id);
     };
-    await Promise.all([lock(workshop), lock(lab)]);
+    await Promise.all([lock(workshop, false), lock(lab, true)]);
     const arcadeP = (async () => {
       const m = await boot("arcade", `arcade-${short}`, IMAGES.arcade, 2, 4096, [w.readerMount()]);
       emit(runId, "machine.status", { text: "installing Playwright" }, m.id);
@@ -109,7 +132,7 @@ export async function runCity(runId: string, prompt: string, opts: { rivals?: nu
       if (setup.exitCode !== 0) throw new Error(`arcade setup failed: ${setup.stdout}${setup.stderr}`);
       await m.upload("/work/arcade/browser-check.mjs", await file("checks/browser-check.mjs"));
       await m.upload("/work/checks/digest.cjs", await file("checks/digest.cjs"));
-      await lock(m); // Playwright is installed; from here on the arcade runs untrusted games with no internet
+      await lock(m, true); // Playwright is installed; from here on the arcade runs untrusted games with no internet
       emit(runId, "machine.status", { text: "ready · Chromium installed" }, m.id);
       return m;
     })();
@@ -120,9 +143,14 @@ export async function runCity(runId: string, prompt: string, opts: { rivals?: nu
     // The runner imports untrusted game code, so it runs under Node's permission model: it may read only the
     // checks and the bundle under test. Hidden suites reach it over stdin from a separate, unrestricted packer.
     const hiddenSources: string[] = [];
-    const labRun = (dir: string, hidden: string[]) =>
-      `D=$(realpath ${dir}); node /work/checks/pack.mjs ${hidden.join(" ")} | node --permission --allow-fs-read=/work/checks --allow-fs-read="$D" ` +
-      `/work/checks/run.mjs "$D" /work/checks/universal.mjs --stdin 2>&1`;
+    // Each lab run gets a fresh nonce; only output lines carrying it are believed (the game can't learn it).
+    const labRun = (dir: string, hidden: string[], publicSuites = true) => {
+      const nonce = randomBytes(12).toString("hex");
+      const cmd = `D=$(realpath ${dir}); node /work/checks/pack.mjs --nonce=${nonce} ${hidden.join(" ")} | ` +
+        `node --permission --frozen-intrinsics --allow-fs-read=/work/checks --allow-fs-read="$D" ` +
+        `/work/checks/run.mjs "$D"${publicSuites ? " /work/checks/universal.mjs" : ""} --stdin 2>/dev/null`;
+      return { cmd, nonce };
+    };
     for (const f of ["run.mjs", "universal.mjs"]) {
       const body = await file(`checks/${f}`);
       await Promise.all([workshop.upload(`/work/checks/${f}`, body), lab.upload(`/work/checks/${f}`, body)]);
@@ -200,9 +228,9 @@ export async function runCity(runId: string, prompt: string, opts: { rivals?: nu
       for (let attempt = 0; attempt < 2; attempt++) {
         const suite = await writeHiddenTests(prompt, design, contract, signal, feedback);
         await lab.upload("/work/hidden/examiner.mjs", suite);
-        const r = await lab.exec(`D=$(realpath ${foundationDir}); node /work/checks/pack.mjs /work/hidden/examiner.mjs | node --permission ` +
-          `--allow-fs-read=/work/checks --allow-fs-read="$D" /work/checks/run.mjs "$D" --stdin`, { timeoutSeconds: 120 });
-        const lines = parseLines(r.stdout);
+        const run = labRun(foundationDir, ["/work/hidden/examiner.mjs"], false);
+        const r = await lab.exec(run.cmd, { timeoutSeconds: 120 });
+        const lines = runnerLines(r.stdout, run.nonce);
         const loadErr = lines.find((l) => l.status === "error");
         if (!loadErr) {
           hiddenSources.push(suite);
@@ -216,7 +244,7 @@ export async function runCity(runId: string, prompt: string, opts: { rivals?: nu
       emit(runId, "examiner.sealed", { tests: 0, note: "the Examiner's suite did not load twice; using universal and showcase checks only" }, lab.id);
     })();
 
-    // 4. FORK. The workshop is copied while running: same disk, same memory, same moment.
+    // 4. FORK. The workshop is paused once, then forked N times: same disk, same memory, same moment.
     emit(runId, "machine.status", { text: `forking into ${rivalsN} rivals` }, workshop.id);
     const entries: Entry[] = [];
     // Pause once (CPU + memory snapshot), then branch every rival from that same saved moment in parallel.
@@ -246,10 +274,11 @@ export async function runCity(runId: string, prompt: string, opts: { rivals?: nu
       emit(runId, "parcel.sent", { digest: b.digest, from: w.id, to: lab.id, rival: e.rival, kind: "read" }, w.id);
       await verify(lab, dir, b.digest);
       await examinerP;
-      const r = await lab.exec(labRun(dir, ["/work/hidden/examiner.mjs", "/work/hidden/showcase.mjs"]), { timeoutSeconds: 180 });
+      const run = labRun(dir, ["/work/hidden/examiner.mjs", "/work/hidden/showcase.mjs"]);
+      const r = await lab.exec(run.cmd, { timeoutSeconds: 180 });
       const v: Verdict = { digest: b.digest, universal: { passed: 0, failed: 0 }, hidden: { passed: 0, failed: 0 },
                            browser: { passed: 0, failed: 0 }, failures: [], frames: [] };
-      for (const l of parseLines(r.stdout)) {
+      for (const l of runnerLines(r.stdout, run.nonce)) {
         if (!l.suite) continue;
         if (l.status === "error" && /Cannot find module|ERR_MODULE_NOT_FOUND/.test(l.message ?? "")) continue; // optional suite absent
         const bucket = l.suite === "universal" || l.suite === "load" ? v.universal : v.hidden;
@@ -290,7 +319,10 @@ export async function runCity(runId: string, prompt: string, opts: { rivals?: nu
       // One repair round, with failure messages only (never the hidden test source).
       if (v.universal.failed > 0 && e.agent) {
         emit(runId, "machine.status", { text: "repairing after test failures" }, e.machine.id);
-        await e.agent.turn(`The test lab rejected your build. Failures:\n${v.failures.slice(0, 12).map((f) => redact(f, hiddenSources)).join("\n")}\n` +
+        // Only public-contract failures go back to the builder; hidden tests are reported as a count, never by name or message.
+        const contract = v.failures.filter((f) => f.startsWith("[contract]")).slice(0, 12).map((f) => redact(f, hiddenSources));
+        const hiddenNote = v.hidden.failed ? `\n(${v.hidden.failed} hidden checks also failed; their details are sealed.)` : "";
+        await e.agent.turn(`The test lab rejected your build. Public contract failures:\n${contract.join("\n") || "(none)"}${hiddenNote}\n` +
                            `Fix them without breaking anything else, run the public checks, then reply with one line.`, signal);
         const b2 = await collect(e.machine, GAME_DIR);
         if (b2.digest !== b.digest) {
@@ -345,8 +377,12 @@ export async function runCity(runId: string, prompt: string, opts: { rivals?: nu
       await play(e, b, e.results.get(b.digest)!, `${WH_MOUNT}/bundles/${b.digest}`);
     }
 
-    // 6b. Rewind: a rival that ended broken (or never produced a bundle) is restored from the foundation
-    // checkpoint onto a fresh branch, mounted in the arcade, verified and played again.
+    // 6b. Rewind. A rival that ended broken (or never produced a game) gets a second life from the foundation moment,
+    // using BOTH Archil time machines, which must agree:
+    //   compute: fork the paused workshop VM again. Its disk and memory are still exactly the foundation moment.
+    //   storage: branch the warehouse disk from the "foundation" checkpoint and mount that branch in the arcade.
+    // The new VM's game files must hash to the checkpoint's digest; then the lab tests it and Chromium plays it
+    // from the branch. The broken VM is retired.
     for (const e of entries) {
       const last = e.bundles.at(-1);
       const v = last ? e.results.get(last.digest) : undefined;
@@ -354,9 +390,17 @@ export async function runCity(runId: string, prompt: string, opts: { rivals?: nu
       signal.throwIfAborted();
       const reason = !last ? "the builder crashed before producing a game" : v!.failures.slice(0, 2).join(" · ").slice(0, 300);
       const branch = `rewind-${e.style.key}`;
-      emit(runId, "machine.status", { text: "rewinding to the foundation checkpoint" }, e.machine.id);
+      const broken = e.machine;
+      emit(runId, "machine.status", { text: "rewinding to the foundation moment" }, broken.id);
       const tr = Date.now();
       try {
+        // compute: a fresh fork of the paused workshop (egress lock inherited)
+        const { machine: fresh, ms: forkMs } = await workshop.fork(`rival-${e.style.key}-r${short}`, "rival");
+        machines.push(fresh);
+        emit(runId, "machine.forked", { from: workshop.id, to: fresh.id, name: fresh.name, style: e.style.label, fork_ms: forkMs,
+                                        rewind: true, replaces: broken.name }, fresh.id);
+        const vmBundle = await collect(fresh, GAME_DIR);
+        // storage: branch from the checkpoint, mount it read-only in the arcade
         const branchMs = await w.branch(branch, FOUNDATION_CP);
         emit(runId, "warehouse.branch", { name: branch, from: FOUNDATION_CP, ms: branchMs, purpose: `rewind ${e.style.label}` }, w.id);
         const at = `/mnt/${branch}`;
@@ -365,14 +409,23 @@ export async function runCity(runId: string, prompt: string, opts: { rivals?: nu
         const mr = await arcade.exec(cmd, { env, timeoutSeconds: 60 });
         if (mr.exitCode !== 0) throw new Error(`mounting branch ${branch} failed: ${(mr.stderr || mr.stdout).slice(-300)}`);
         const mountMs = Date.now() - tm;
+        if (vmBundle.digest !== foundation.digest) {
+          throw new Error(`the forked VM's game (${vmBundle.digest.slice(0, 12)}) differs from the checkpoint (${foundation.digest.slice(0, 12)})`);
+        }
+        // the broken VM goes; the fresh one takes its place in the competition
+        await broken.retire().catch(() => {}); // stays in `machines` so its cost is still counted
+        emit(runId, "machine.retired", { name: broken.name, reason: "replaced by a fork of the foundation moment" }, broken.id);
+        e.machine = fresh;
+        e.rival = fresh.name;
         const rv = await testInLab(e, foundation, foundationDir);
-        await play(e, foundation, rv, `${at}/foundation`);
+        await play(e, foundation, rv, `${at}/foundation`); // verify() re-hashes the branch copy: the third agreeing digest
         e.results.set(foundation.digest, rv);
         e.bundles.push(foundation);
         e.rewound = { from: last?.digest ?? null, reason };
-        emit(runId, "rival.rewound", { rival: e.rival, style: e.style.label, from_digest: last?.digest ?? null, to_digest: foundation.digest,
-          checkpoint: FOUNDATION_CP, branch, branch_ms: branchMs, mount_ms: mountMs, playable_ms: Date.now() - tr,
-          playable: gatesOf(rv), reason }, e.machine.id);
+        emit(runId, "rival.rewound", { rival: e.rival, replaces: broken.name, style: e.style.label, from_digest: last?.digest ?? null,
+          to_digest: foundation.digest, vm_digest: vmBundle.digest, checkpoint: FOUNDATION_CP, branch,
+          fork_ms: forkMs, branch_ms: branchMs, mount_ms: mountMs, playable_ms: Date.now() - tr,
+          playable: gatesOf(rv), reason }, fresh.id);
       } catch (err) {
         emit(runId, "rival.rewound", { rival: e.rival, style: e.style.label, branch, playable: false, reason, error: String((err as Error)?.message ?? err).slice(0, 300) }, e.machine.id);
       }
@@ -435,8 +488,26 @@ async function retireAll(runId: string, machines: Machine[]) {
   }
   const known = Object.values(usage).filter((u): u is number => typeof u === "number");
   emit(runId, "usage", { machines: usage, total_usd: known.length ? known.reduce((a, b) => a + b, 0) : null });
+  // Archil's usage figures lag by about a minute and stay readable after deletion: read them again for the final cost.
+  setTimeout(async () => {
+    const later: Record<string, number | null> = {};
+    for (const m of machines) later[m.name] = await m.usageUsd().catch(() => null);
+    const k = Object.values(later).filter((u): u is number => typeof u === "number");
+    if (k.length) emit(runId, "usage", { machines: later, total_usd: k.reduce((a, b) => a + b, 0), settled: true });
+  }, Number(process.env.AI_CITY_USAGE_SETTLE_S ?? 120) * 1000).unref();
 }
 
+
+/** Lines from the lab runner, trusted only if they carry this run's nonce. A missing summary means the game killed
+ *  or hijacked the runner, which counts as a contract failure. */
+function runnerLines(stdout: string, nonce: string): any[] {
+  const lines = parseLines(stdout).filter((l) => l && l.n === nonce);
+  if (!lines.some((l) => l.summary)) {
+    lines.push({ suite: "load", name: "test runner finished cleanly", status: "failed", ms: 0,
+                 message: "the runner's output was incomplete or tampered with (did the game exit or print over it?)" });
+  }
+  return lines;
+}
 
 function parseLines(stdout: string): any[] {
   return stdout.split("\n").map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);

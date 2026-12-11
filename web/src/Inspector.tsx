@@ -3,11 +3,11 @@ import type { CityState, MachineView, WarehouseView } from "./state";
 
 const ROLE_TITLE: Record<string, string> = { workshop: "Workshop", rival: "Rival workshop", lab: "Test Lab", arcade: "Arcade", warehouse: "Warehouse" };
 const ROLE_BLURB: Record<string, string> = {
-  workshop: "Builds the shared foundation, then forks itself while running. Each rival inherits its disk, memory and conversation.",
+  workshop: "Builds the shared foundation, pauses, and is forked into every rival: each inherits its disk and memory, and the agent's conversation is cloned with it. It stays paused as the foundation moment, so a broken rival can be forked from it again.",
   rival: "A live fork of the workshop. It continues the same agent conversation in its own style, isolated from the other rivals.",
   lab: "Runs the contract checks plus hidden tests the Examiner wrote from the spec. Builders only ever see failure messages.",
   arcade: "Headless Chromium plays each bundle: it loads it, checks the canvas, presses keys and captures frames.",
-  warehouse: "This run's Archil disk. Every build is published here; the lab and arcade read it through a read-only mount and confirm the digest. The foundation is checkpointed, and a broken rival is rewound onto a fresh branch of that checkpoint.",
+  warehouse: "This run's Archil disk. Every build is published here; the lab and arcade read it through a read-only mount and confirm the digest. The foundation is checkpointed, and a broken rival is replaced by a fresh fork of the paused workshop, cross-checked against a branch of that checkpoint.",
 };
 
 export function Inspector({ state, selected, onSelect }: { state: CityState; selected?: string; onSelect: (k?: string) => void }) {
@@ -74,7 +74,7 @@ function Output({ state, m }: { state: CityState; m: MachineView }) {
         <h4>Files</h4>
         <ul className="files">{Object.entries(m.files).map(([f, b]) => <li key={f}><code>{f}</code><span>{b.toLocaleString()} B</span></li>)}</ul>
         {mine.length > 0 && <><h4>Artifacts</h4><ul className="files">{mine.map((a) => <li key={a.digest}><code>{a.digest.slice(0, 16)}</code><span>{a.attempt ? `attempt ${a.attempt}` : a.label}</span></li>)}</ul></>}
-        {score && <ScoreCard s={score} winner={state.winner?.digest === score.digest} />}
+        {score && <ScoreCard s={score} winner={state.winner?.rival === score.rival} />}
         {m.role === "rival" && <Frames state={state} rival={m.key} />}
       </div>
     );
@@ -167,7 +167,7 @@ function Overview({ state, onSelect }: { state: CityState; onSelect: (k?: string
         ))}
         {ms.length === 0 && <li className="muted">Click Build game to light up the city. Click any building to inspect its machine.</li>}
       </ul>
-      {state.scores.length > 0 && (<><h4>Scores</h4>{state.scores.map((s) => <ScoreCard key={s.digest} s={s} winner={state.winner?.digest === s.digest} />)}</>)}
+      {state.scores.length > 0 && (<><h4>Scores</h4>{state.scores.map((s) => <ScoreCard key={s.rival} s={s} winner={state.winner?.rival === s.rival} />)}</>)}
       {state.error && <div className="error">{state.error}</div>}
     </aside>
   );
@@ -204,7 +204,7 @@ function WarehousePanel({ state, wh }: { state: CityState; wh: WarehouseView }) 
         <Fact k="disk id" v={wh.id} />
         <Fact k="readers" v={`lab + arcade · ${wh.mount} read-only`} />
         <Fact k="builders" v="no mount, no credential (they stay forkable)" />
-        {cp && <Fact k={`checkpoint "${cp.name}"`} v={`${cp.serverMs ?? cp.ms} ms on the server · ${cp.ms} ms wall`} hot />}
+        {cp && <Fact k={`checkpoint "${cp.name}"`} v={`${cp.serverMs ?? cp.ms} ms checkpoint command · ${cp.ms} ms round trip`} hot />}
         {wh.branches.map((b) => <Fact key={b.name} k={`branch "${b.name}"`} v={`${b.ms} ms from "${b.from}"`} hot />)}
         {wh.retainedHours && <Fact k="after the run" v={`disk kept ${wh.retainedHours} h, then deleted`} />}
       </div>
@@ -213,9 +213,12 @@ function WarehousePanel({ state, wh }: { state: CityState; wh: WarehouseView }) 
       {wh.rewinds.map((r) => (
         <div key={r.branch} className={`score ${r.playable ? "winner" : ""}`}>
           <div><b>{r.style}</b> · {r.playable ? "⏪ rewound, playable again" : "rewind failed"}</div>
-          <div className="muted small">why: {r.reason}</div>
+          <div className="muted small">why: {shortReason(r.reason)}</div>
+          {r.reason && r.reason.length > 60 && <details className="small muted"><summary>details</summary>{r.reason}</details>}
           {r.playable && (
             <div className="score-grid">
+              {r.forkMs != null && <><span>fork the paused workshop VM</span><b>{(r.forkMs / 1000).toFixed(1)} s</b></>}
+              {r.vmDigest && <><span>VM files = checkpoint</span><b>{r.vmDigest.slice(0, 8)} = {r.to?.slice(0, 8)}</b></>}
               <span>branch from checkpoint</span><b>{r.branchMs} ms</b>
               <span>mount branch in arcade</span><b>{r.mountMs} ms</b>
               <span>until Chromium passes</span><b>{((r.playableMs ?? 0) / 1000).toFixed(1)} s</b>
@@ -243,7 +246,7 @@ function WarehousePanel({ state, wh }: { state: CityState; wh: WarehouseView }) 
         <div key={g} className="tgroup">
           <div className="muted small">{label(g)}</div>
           <ul className="files">{fs.map((f) => (
-            <li key={f.key}><button className="linkish" onClick={() => openFile(f.key)}><code>{f.key.split("/").pop()}</code></button><span>{f.size.toLocaleString()} B</span></li>
+            f.key.endsWith("/DIGEST") ? null : <li key={f.key}><button className="linkish" onClick={() => openFile(f.key)}><code>{f.key.split("/").pop()}</code></button><span>{f.size.toLocaleString()} B</span></li>
           ))}</ul>
         </div>
       ))}
@@ -256,4 +259,13 @@ function WarehousePanel({ state, wh }: { state: CityState; wh: WarehouseView }) 
       )}
     </aside>
   );
+}
+
+/** One line a viewer can read ("renderer crashed → blank canvas") instead of the raw test output. */
+function shortReason(r?: string) {
+  if (!r) return "";
+  if (/chaos monkey|pageerror/.test(r) && /blank/.test(r)) return "renderer crashed → blank canvas";
+  if (/blank/.test(r)) return "blank canvas";
+  if (/no bundle|never produced/.test(r)) return "never produced a game";
+  return r.split(";")[0].slice(0, 60);
 }

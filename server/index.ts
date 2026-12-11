@@ -11,6 +11,7 @@ import {
   createRun, getRun, listGallery, eventsSince, bus, failOrphanedRuns, activeRunIds, newRunId, findRunByIdem,
   getOwnerHash, countRunsSince, oldestRunSince, type CityEvent,
 } from "./store.ts";
+import { knownDigest } from "./store.ts";
 import { runCity, cancelRun } from "./orchestrator.ts";
 import { pickBackend } from "./machines.ts";
 import { getVault } from "./vault.ts";
@@ -143,9 +144,11 @@ app.get("/api/runs/:id/replay", async (c) => {
   const id = c.req.param("id");
   if (!RUN_ID.test(id)) return c.json({ error: "not found" }, 404);
   if (c.req.query("source") === "vault") {
+    if (!getRun(id)) return c.json({ error: "not found" }, 404); // unknown ids never reach Archil
     const bytes = await (await getVault()).get(`runs/${id}/events.jsonl`);
     if (!bytes) return c.json({ error: "no log on the vault for this run" }, 404);
-    const events = new TextDecoder().decode(bytes).split("\n").filter(Boolean).map((l) => JSON.parse(l));
+    const events = new TextDecoder().decode(bytes).split("\n").filter(Boolean)
+      .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
     return c.json({ run: getRun(id) ?? null, events, source: "vault" });
   }
   return c.json({ run: getRun(id) ?? null, events: eventsSince(id, 0), source: "sqlite" });
@@ -154,7 +157,7 @@ app.get("/api/runs/:id/replay", async (c) => {
 // Live events. Resumes after Last-Event-ID (or ?after=) so a refresh never duplicates or skips.
 app.get("/api/runs/:id/events", (c) => {
   const id = c.req.param("id");
-  if (!RUN_ID.test(id)) return c.json({ error: "not found" }, 404);
+  if (!RUN_ID.test(id) || !getRun(id)) return c.json({ error: "not found" }, 404);
   const release = acquireSse(clientIp(c));
   if (!release) return tooMany(c, "too many live connections; close other tabs and retry", 30);
   const after = Number(c.req.header("Last-Event-ID") ?? c.req.query("after") ?? 0) || 0;
@@ -191,6 +194,7 @@ app.get("/api/runs/:id/events", (c) => {
 app.get("/api/runs/:id/frames/:digest/:name", async (c) => {
   const { id, digest, name } = c.req.param();
   if (!RUN_ID.test(id) || !HEX64.test(digest) || !/^frame-\d\.png$/.test(name)) return c.body(null, 400);
+  if (!getRun(id)) return c.body(null, 404);
   const png = await (await getVault()).get(`runs/${id}/frames/${digest}/${name}`);
   if (!png) return c.body(null, 404);
   return c.body(png as any, 200, { "content-type": "image/png", "cache-control": "public, max-age=31536000, immutable" });
@@ -238,6 +242,7 @@ const preview = new Hono();
 preview.get("/a/:digest/play.html", async (c) => {
   const digest = c.req.param("digest");
   if (!HEX64.test(digest)) return c.body(null, 400);
+  if (!knownDigest(digest)) return c.body(null, 404); // unknown digests never reach Archil
   const html = await (await getVault()).get(`artifacts/${digest}/play.html`);
   if (!html) return c.body(null, 404);
   return c.body(html as any, 200, {
@@ -251,5 +256,7 @@ preview.get("/a/:digest/play.html", async (c) => {
 });
 preview.all("*", (c) => c.body(null, 404));
 
-serve({ fetch: app.fetch, port: API_PORT }, () => console.log(`AI City API on http://localhost:${API_PORT} (backend: ${backend.kind})`));
-serve({ fetch: preview.fetch, port: PREVIEW_PORT }, () => console.log(`Preview origin on ${PREVIEW_ORIGIN}`));
+// Local dev listens on loopback only (it can run agent code on this machine); a deployment sets AI_CITY_HOST=0.0.0.0.
+const HOST = process.env.AI_CITY_HOST ?? "127.0.0.1";
+serve({ fetch: app.fetch, port: API_PORT, hostname: HOST }, () => console.log(`AI City API on http://${HOST}:${API_PORT} (backend: ${backend.kind})`));
+serve({ fetch: preview.fetch, port: PREVIEW_PORT, hostname: HOST }, () => console.log(`Preview origin on ${PREVIEW_ORIGIN}`));
