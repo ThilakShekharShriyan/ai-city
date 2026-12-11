@@ -14,7 +14,8 @@
     "doctor": "tsx scripts/doctor.ts",
     "spike:warehouse": "tsx scripts/warehouse-spike.ts",
     "bench": "tsx scripts/bench.ts",
-    "preflight": "tsx scripts/preflight.ts"
+    "preflight": "tsx scripts/preflight.ts",
+    "check:lab": "tsx scripts/lab-attack-check.ts"
   },
   "keywords": [],
   "author": "",

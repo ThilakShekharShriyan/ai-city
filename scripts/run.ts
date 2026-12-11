@@ -23,6 +23,10 @@ bus.on(`run:${id}`, (e: CityEvent) => {
   const t = `${(e.elapsed_ms / 1000).toFixed(1).padStart(6)}s`;
   const brief = JSON.stringify(p).slice(0, 160);
   console.log(`${t}  #${String(e.seq).padStart(3)}  ${e.type.padEnd(16)} ${who.padEnd(22)} ${brief}`);
+  if (e.type === "rival.rewound") {
+    console.log(`        ⏪ rewind ${p.style}: playable=${p.playable} fork=${p.fork_ms}ms vm=checkpoint:${p.vm_digest === p.to_digest} ` +
+                `branch=${p.branch_ms}ms mount=${p.mount_ms}ms total=${p.playable_ms}ms${p.error ? ` error=${p.error}` : ""}`);
+  }
 });
 await runCity(id, prompt, chaos ? { chaos } : {});
 console.log(`\nrun ${id} done`);

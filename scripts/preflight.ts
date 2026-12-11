@@ -27,10 +27,11 @@ step("test harness: 13 checks on the snake fixture", "node",
   ["checks/run.mjs", "game/showcase/snake/fixture", "checks/universal.mjs", "game/showcase/snake/suite.mjs"],
   (o) => /"summary":true,"passed":13,"failed":0/.test(o));
 const api = process.env.AI_CITY_API ?? "http://localhost:8787", preview = process.env.AI_CITY_PREVIEW ?? "http://localhost:8788";
+step("malicious game vs the lab runner", "npx", ["tsx", "scripts/lab-attack-check.ts"], (o) => /held against every attack/.test(o));
 step(`security check against ${api} (no builds)`, "npx", ["tsx", "scripts/security-check.ts", api, preview, "--no-builds"], (o) => / 0 failed/.test(o));
 if (!fast) step("warehouse spike on Archil", "npx", ["tsx", "scripts/warehouse-spike.ts"], (o) => /ISOLATED/.test(o) && /MATCH/.test(o));
 step("fixture city on Archil with chaos=cozy", "npx", ["tsx", "scripts/run.ts", "--chaos=cozy", "neon snake"],
-  (o) => /rival\.rewound/.test(o) && /run\.finished/.test(o) && /"winner":"[0-9a-f]{64}"/.test(o), { AI_CITY_FIXTURE: "1", RIVALS: "3" });
+  (o) => /rewind .*playable=true .*vm=checkpoint:true/.test(o) && /run\.finished/.test(o) && /"winner":"[0-9a-f]{64}"/.test(o), { AI_CITY_FIXTURE: "1", RIVALS: "3" });
 step("no ai-city sandboxes left behind", "npx", ["tsx", "-e",
   `import("disk").then(async (a) => { await import("./server/env.ts"); const s = await a.listSandboxes({ labels: { app: "ai-city" } } as any); console.log("left:", s.length); process.exit(s.length ? 1 : 0); })`]);
 console.log(`\nPreflight passed: ${results.length} steps. Ready to demo.`);
