@@ -13,31 +13,66 @@ npm run preflight   # terminal 3: typecheck, harness, malicious-game check, secu
 
 If the preflight passes, the live demo works. Then:
 
-1. Record a **fresh live run with the new rewind**: "2048 but the tiles are planets", 4 rivals, chaos monkey on **break Zen**. It takes about 5 minutes and costs about 8¢ of compute plus model tokens.
-2. Close other tabs, set the browser to 1600×900, and open `http://localhost:5173/?replay=<that run id>&speed=5`.
-3. Record that replay. It takes about 2 minutes, with a scripted walkthrough like `data/demo/walkthrough-3d.mp4` (a short rewind clip is at `data/demo/rewind-3d.gif`).
-4. Also record a 6–8 s clip of just the rewind (Zen goes red, ⏪, the stat pops). It's the GIF for the README and X.
+1. Record a **fresh live run**: "2048 but the tiles are planets", 4 rivals, chaos monkey on **break Zen**. It takes about 5 minutes and costs about 8¢ of compute plus model tokens. (One is already recorded: `run_mxi99g23bf35xjxn3br0bcct`.)
+2. Record the captioned demo from its replay (both the server and the web dev server must be running):
 
-## Video (target 2:00): lead with the rewind
+```bash
+node scripts/record-demo.mjs <run id> cold    # the rewind, for the cold open
+node scripts/record-demo.mjs <run id> main    # the full story, with captions
+```
 
-| Time | On screen | Say |
+3. Stitch them. The times come from `data/demo/take/cold/marks.json`: start about 2.5 s before `fork`, stop just before the winner card.
+
+```bash
+cd data/demo
+ffmpeg -y -i take/cold/*.webm -ss 45.0 -t 5.4 -c:v libx264 -crf 19 -pix_fmt yuv420p -r 25 -an take/a.mp4
+ffmpeg -y -i take/main/*.webm -ss 0.7 -c:v libx264 -crf 19 -pix_fmt yuv420p -r 25 -an take/b.mp4
+printf "file 'a.mp4'\nfile 'b.mp4'\n" > take/list.txt
+ffmpeg -y -f concat -safe 0 -i take/list.txt -c copy -movflags +faststart demo-captioned.mp4
+```
+
+Ready now, in `data/demo/` (git-ignored):
+
+| File | What it is |
+|---|---|
+| `demo-captioned.mp4` | 1:24, 1600×900, captions burned in, no audio. Upload as is, or record your voice over it. |
+| `rewind-3d.gif` | 7.5 s clip of the rewind, for the README and the X post. |
+| `walkthrough-3d.mp4` | 1:43 without captions, if you prefer to narrate freely. |
+
+## Video script (1:24): the captions are the narration
+
+Read each line as it appears on screen. Times are for `demo-captioned.mp4`.
+
+| Time | On screen | Caption / say |
 |---|---|---|
-| 0:00 | **Cold open**: Zen goes dark, then ⏪, then *rewind → playable 9 s* pops | "This AI game studio just crashed. Archil brought it back in nine seconds. Here's how." |
-| 0:05 | Title + 2 s of the finished game being played | "AI City: a game studio built out of forking Archil microVMs. This is a replay of a real run." |
-| 0:12 | Type the prompt; the Workshop boots, the Warehouse silo appears | "One prompt. A Claude agent builds a foundation in an Archil VM. Every build goes onto this Archil disk." |
-| 0:25 | *disk checkpoint 19 ms* stat | "The foundation is checkpointed: nineteen milliseconds." |
-| 0:32 | Four rivals spring out of the workshop | "Then Archil forks the whole VM, memory and disk, into four rival studios, in parallel. The workshop stays paused: a perfect snapshot of that moment." |
-| 0:48 | Parcels fly to the lab and arcade | "A sealed lab and a real Chromium arcade mount the disk read-only, re-hash every build, run hidden tests and play every game." |
-| 1:02 | **Why Archil**: three cards | "Fork a VM. Checkpoint a disk in milliseconds. Branch and mount it in a running VM in under a second. That's what makes the next part possible." |
-| 1:12 | Zen breaks (chaos monkey), ⏪ | "I broke Zen on purpose. The city forks the paused workshop again: a fresh VM at the foundation moment. It also branches the disk from the checkpoint. Two independent snapshots, compute and storage, have to agree byte for byte." |
-| 1:30 | Warehouse panel → rewind card | "Fork about a second, branch 100 ms, mount 600 ms, and playable in Chromium in about nine seconds. Seven of seven rewinds came back." |
-| 1:42 | Winner card, **Play**, play a few moves | "Every game was played by a real browser in a microVM. This one won." |
-| 1:52 | Stats row, then the GitHub URL | "Eight VMs, two disks, about eight cents of Archil compute, then every machine shuts down. It's open source." |
+| 0:00 | **Cold open**: beam from the frozen workshop, rings collapse on Zen's slot, *rewind → playable 9.7 s* pops | "This AI game studio just crashed. Archil brought it back in 9.7 seconds. Here's how." |
+| 0:05 | Replay starts; workshop, lab, arcade and the disk rise | "One prompt. A Claude agent builds the foundation inside an Archil microVM." |
+| 0:14 | Light column on the disk, *disk checkpoint 19 ms* | "The foundation is checkpointed on the Archil disk in 19 ms." |
+| 0:18 | Four rivals fly out of the workshop; frozen-time dome | "Then Archil forks the whole VM, memory and disk, into four rival studios. The workshop stays paused." |
+| 0:26 | Rivals throw sparks | "Each rival is a live fork: the same agent conversation, continued in its own style." |
+| 0:29 | Builds fly to the disk, then the lab | "A sealed lab mounts the disk read-only, re-hashes every build and runs hidden tests." |
+| 0:49 | Arcade closeup | "A real Chromium arcade plays every game. One rival, Zen, was broken on purpose." |
+| 0:52 | The rewind | "Archil forks the paused workshop again: a fresh VM at the foundation moment." |
+| 0:54 | *rewind → playable* stat | "Its files match the disk checkpoint byte for byte. Playable again in 9.7 seconds." |
+| 0:56 | Winner spotlight and fireworks | "Every game was played by a real browser in a microVM. Cozy pixel arcade wins." |
+| 1:02 | Warehouse panel → rewind card | "This run: fork 1.6 s, branch 110 ms, mount 625 ms. Compute and storage snapshots agree." |
+| 1:10 | **Play**: a few moves of Planet 2048 | (no caption) "The winner stays playable after every VM shuts down." |
+| 1:17 | Overview of the finished city | "8 microVMs, one Archil disk, 8 cents of compute. Then every machine shuts down. It's open source." |
+
+If you narrate, add one "why Archil" sentence over 0:26–0:49, where the screen is busy but the captions are sparse: "Fork a VM, checkpoint a disk in milliseconds, branch it and mount it in a running VM in under a second. That's what makes the rewind possible."
 
 Rules:
 - Say "this run" when you read a number off the screen, and "median" for RESULTS.md numbers.
 - Say "compute" with the cost: model tokens are extra.
-- Don't scroll the file browser for long. Two seconds at most, or skip it.
+- The captions quote this one run. If you record a different run, edit the numbers in `scripts/record-demo.mjs`.
+
+## Presenting it live (2 minutes)
+
+1. Open `http://localhost:5173/?replay=run_mxi99g23bf35xjxn3br0bcct&speed=5` full screen. Leave **Director cam** on: it cuts to each beat by itself.
+2. Talk through the "Every step" panel on the left as it fills in; it is the same story as the script above.
+3. When the winner card appears, click the **Rewind** step (the camera flies there), then the warehouse for the rewind card, then **Play**.
+4. For questions, drag to orbit and click any building: the right panel shows that VM's sandbox id, network lock, files and cost.
+5. Backup if the network is down: play `demo-captioned.mp4`.
 
 ## X post
 
@@ -55,7 +90,7 @@ That's about 273 characters as X counts them (links count as 23), just under the
 
 ## Submission checklist
 
-- [ ] A fresh live run recorded with the new rewind, plus the rewind clip
+- [x] A fresh live run recorded with the new rewind, the captioned demo video and the rewind clip (`data/demo/`)
 - [ ] Public GitHub repo; the hero GIF and YouTube link added at the top of the README (replace the `TODO` comment)
 - [ ] YouTube video, public or unlisted
 - [ ] X post tagging @archildata with #ArchilHolidayHack, with the clip attached
