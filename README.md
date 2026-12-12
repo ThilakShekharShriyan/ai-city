@@ -2,7 +2,7 @@
 
 **Type a game idea. A Claude agent builds a foundation inside an Archil sandbox, then Archil forks that whole VM, memory and disk, into 4 rival studios. Every build lands on an Archil disk under its SHA-256. A sealed test lab and a headless-Chromium arcade mount that disk read-only and re-verify every byte. When a rival breaks, the city forks the foundation moment again, cross-checks it against a 19 ms disk checkpoint, and has the rival playable again in about 9 seconds.**
 
-You watch all of it as a 3D city, where every building is a live microVM. Then every machine shuts down. A full run costs about 4–8¢ of Archil compute.
+You watch all of it as a 3D city, where every building is a live microVM. Then every machine shuts down. A full run costs about 1–2¢ of Archil compute with the fixture builder, 4–8¢ with Claude builders (model tokens extra).
 
 <!-- TODO: hero GIF (rivals fork → one breaks → ⏪ rewind → the game plays) and the YouTube link -->
 
@@ -14,7 +14,7 @@ A normal container platform can't do the three things this city is built on:
 2. **Checkpoint a disk in milliseconds.** The foundation is published to the run's warehouse disk and checkpointed. The checkpoint command takes about 19 ms.
 3. **Branch and mount that checkpoint in a running VM in under a second.** A branch takes about 100 ms; mounting it read-only takes about 600 ms.
 
-Together they make **time travel for agents**. A crashed rival isn't a dead rival. The city forks the paused workshop again for a fresh VM at the foundation moment, and checks its files against the disk checkpoint, mounted from a branch. The two independent snapshots, one of compute and one of storage, must agree byte for byte. Then Chromium plays the result. Measured over 7 rewinds: 7 matched and 7 came back playable.
+Together they make **time travel for agents**. A crashed rival isn't a dead rival. The city forks the paused workshop again for a fresh VM at the foundation moment, and checks its files against the disk checkpoint, mounted from a branch. The two independent snapshots, one of compute and one of storage, must agree byte for byte. Then Chromium plays the result. Measured over 9 rewinds: 9 matched and 9 came back playable.
 
 ## What happens in a run
 
@@ -36,7 +36,7 @@ Together they make **time travel for agents**. A crashed rival isn't a dead riva
 3. **Warehouse.**
    - Every build is written to the run's own Archil disk under its digest.
    - The lab and the arcade mount the disk **read-only**.
-   - Before using a build, each runs `archil invalidate-cache` and recomputes the digest from what it reads through the mount: 153 reads so far, 0 mismatches.
+   - Before using a build, each runs `archil invalidate-cache` and recomputes the digest from what it reads through the mount: 173 reads so far, 0 mismatches.
    - Builders never mount the disk, which keeps them forkable (Archil refuses to fork a running VM with mounted disks).
 4. **Examiner and Test Lab.** A second agent writes hidden tests from `DESIGN.md`. The lab runs them in a permission-sandboxed runner the game can't read or fool ([SECURITY.md](SECURITY.md)).
 5. **Arcade.** Headless Chromium inside a microVM loads each game, checks that the canvas isn't blank, presses keys, and captures frames.
@@ -64,11 +64,11 @@ All numbers are from real runs on Archil (aws-us-east-1). The full table, with n
 
 | | Median |
 |---|---|
-| Fork the paused workshop into a rival (in parallel) | 1.78 s |
-| Disk checkpoint (command time / round trip) | 19 ms / 163 ms |
+| Fork the paused workshop into a rival (in parallel) | 1.82 s |
+| Disk checkpoint (command time / round trip) | 19 ms / 158 ms |
 | Branch from the checkpoint | 104 ms |
-| Mount a branch read-only in a running VM | 595 ms |
-| Rewind, broken until playable in Chromium (fork, files = checkpoint, branch, mount, lab, browser) | 9.3 s |
+| Mount a branch read-only in a running VM | 605 ms |
+| Rewind, broken until playable in Chromium (fork, files = checkpoint, branch, mount, lab, browser) | 9.4 s |
 | Lock a sandbox's egress | 99 ms |
 | Full run, fixture builder, 3 rivals | 44 s, $0.014 |
 | Full run, Claude builders, 2–4 rivals | 3–6 min, $0.04–0.08 compute (model tokens extra) |

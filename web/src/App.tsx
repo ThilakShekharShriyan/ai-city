@@ -88,7 +88,8 @@ export function App() {
     dispatch({ type: "reset" });
     setMode("replay");
     setSelected(undefined);
-    history.replaceState(null, "", `?replay=${runId}`);
+    const keep = new URLSearchParams(location.search).get("hold");
+    history.replaceState(null, "", `?replay=${runId}${keep ? `&hold=${encodeURIComponent(keep)}` : ""}`);
     const j = await fetch(`/api/runs/${runId}/replay${fromVault ? "?source=vault" : ""}`).then((r) => r.json());
     const events: CityEvent[] = j.events ?? [];
     // show what this run actually was: its prompt, and the chaos switch if it was on
@@ -96,6 +97,9 @@ export function App() {
     if (created?.prompt) setPrompt(created.prompt);
     const chaosEv = events.find((e) => e.type === "chaos.injected")?.payload as any;
     setChaos(chaosEv?.rival ? String(chaosEv.rival).split("-")[1] ?? "" : "");
+    // ?hold=33:8000,43:20000 lingers after those events (by seq), for recording narrated demos.
+    const hold = new Map((new URLSearchParams(location.search).get("hold") ?? "").split(",").filter(Boolean)
+      .map((h) => h.split(":").map(Number) as [number, number]).filter(([q, ms]) => q >= 0 && ms > 0 && ms <= 60000));
     let i = 0;
     const tick = () => {
       if (i >= events.length) return;
@@ -103,7 +107,7 @@ export function App() {
       dispatch({ type: "event", e });
       const next = events[i];
       if (!next) return;
-      const gap = Math.min(2500, Math.max(0, (next.elapsed_ms - e.elapsed_ms) / speed));
+      const gap = Math.min(2500, Math.max(0, (next.elapsed_ms - e.elapsed_ms) / speed)) + (hold.get(e.seq) ?? 0);
       replayTimer.current = window.setTimeout(tick, gap);
     };
     tick();
