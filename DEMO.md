@@ -15,7 +15,7 @@ If the preflight passes, the live demo works. Then:
 
 1. Record a **fresh live run with the new rewind**: "2048 but the tiles are planets", 4 rivals, chaos monkey on **break Zen**. It takes about 5 minutes and costs about 8¢ of compute plus model tokens.
 2. Close other tabs, set the browser to 1600×900, and open `http://localhost:5173/?replay=<that run id>&speed=5`.
-3. Record that replay. It takes about 2 minutes, with a scripted walkthrough like `data/demo/walkthrough.mp4`.
+3. Record that replay. It takes about 2 minutes, with a scripted walkthrough like `data/demo/walkthrough-3d.mp4` (a short rewind clip is at `data/demo/rewind-3d.gif`).
 4. Also record a 6–8 s clip of just the rewind (Zen goes red, ⏪, the stat pops). It's the GIF for the README and X.
 
 ## Video (target 2:00): lead with the rewind
