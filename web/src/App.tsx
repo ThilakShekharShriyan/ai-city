@@ -78,7 +78,8 @@ export function App() {
     es.addEventListener("city", (m) => {
       const e = JSON.parse((m as MessageEvent).data) as CityEvent;
       dispatch({ type: "event", e });
-      if (["run.finished", "run.failed", "run.cancelled"].includes(e.type)) refreshRuns();
+      // A finished run sends nothing more live: free this visitor's stream slot (the server allows 8).
+      if (["run.finished", "run.failed", "run.cancelled"].includes(e.type)) { es.close(); refreshRuns(); }
     });
     source.current = es;
   }, [refreshRuns]);

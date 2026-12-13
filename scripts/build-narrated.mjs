@@ -1,5 +1,5 @@
 // Builds the narrated demo from data/demo/script.json, the clean take (scripts/record-clean.mjs) and the slides.
-// node scripts/build-narrated.mjs [voice]   needs macOS `say`, ffmpeg and Playwright. Output: data/demo/demo-narrated.mp4
+// node scripts/build-narrated.mjs [voice]   (recordings in data/demo/voice/NN.wav replace the synthetic voice)   needs macOS `say`, ffmpeg and Playwright. Output: data/demo/demo-narrated.mp4
 // Each beat: synthesize its line, measure it, cut the matching footage (stretched or trimmed to fit), burn its caption.
 import { chromium } from "playwright";
 import { execFileSync } from "node:child_process";
@@ -38,7 +38,10 @@ await b.close();
 let prevEnd = 0;
 const parts = [];
 for (const [i, beat] of script.beats.entries()) {
-  run("say", ["-v", VOICE, "-r", RATE, "-o", `${W}/v-${i}.aiff`, beat.tts]);
+  // Your own voice wins: data/demo/voice/01.wav … 18.wav (one per beat, in script order); the rest is synthesized.
+  const mine = `${D}/voice/${String(i + 1).padStart(2, "0")}.wav`;
+  if (fs.existsSync(mine)) run("ffmpeg", ["-y", "-loglevel", "error", "-i", mine, "-af", "afftdn=nf=-28,highpass=f=80", "-ar", "48000", "-ac", "1", `${W}/v-${i}.aiff`]);
+  else run("say", ["-v", VOICE, "-r", RATE, "-o", `${W}/v-${i}.aiff`, beat.tts]);
   const voice = dur(`${W}/v-${i}.aiff`), len = voice + GAP;
   const cap = fs.existsSync(`${W}/cap-${i}.png`) ? [`-i`, `${W}/cap-${i}.png`] : [];
   const out = `${W}/seg-${i}.mp4`;

@@ -30,6 +30,9 @@ const HEX64 = /^[0-9a-f]{64}$/;
 const RUN_ID = /^run_[0-9a-z]{6,40}$/;
 const DAY = 86_400_000;
 
+// One sandbox call failing (e.g. a VM deleted underneath us) must fail that run, never take down the server.
+process.on("unhandledRejection", (e: any) => console.error("[unhandled]", e?.name ?? "", e?.message ?? e));
+
 const orphaned = failOrphanedRuns();
 const backend = pickBackend();
 backend.cleanup(activeRunIds())

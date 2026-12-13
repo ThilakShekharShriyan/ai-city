@@ -22,6 +22,11 @@ db.exec(`
 if (!(db.prepare("PRAGMA table_info(runs)").all() as { name: string }[]).some((c) => c.name === "owner_hash")) {
   db.exec("ALTER TABLE runs ADD COLUMN owner_hash TEXT");
 }
+// Migration: pid of the process driving the run, so a second process (a CLI run, the preflight) never
+// mistakes another live process's runs for orphans and deletes their sandboxes.
+if (!(db.prepare("PRAGMA table_info(runs)").all() as { name: string }[]).some((c) => c.name === "pid")) {
+  db.exec("ALTER TABLE runs ADD COLUMN pid INTEGER");
+}
 db.exec("CREATE INDEX IF NOT EXISTS runs_created ON runs (created_at)");
 
 export interface CityEvent {
@@ -74,8 +79,8 @@ export function createRun(id: string, prompt: string, backend: string, idem?: st
     if (existing) return existing;
   }
   const now = Date.now();
-  db.prepare("INSERT INTO runs (id, prompt, idem, status, backend, created_at, owner_hash) VALUES (?,?,?,?,?,?,?)")
-    .run(id, prompt, idem ?? null, "running", backend, now, ownerHash ?? null);
+  db.prepare("INSERT INTO runs (id, prompt, idem, status, backend, created_at, owner_hash, pid) VALUES (?,?,?,?,?,?,?,?)")
+    .run(id, prompt, idem ?? null, "running", backend, now, ownerHash ?? null, process.pid);
   starts.set(id, now);
   seqs.set(id, 0);
   return getRun(id)!;
@@ -122,9 +127,17 @@ export function activeRunIds() {
   return new Set((db.prepare("SELECT id FROM runs WHERE status = 'running'").all() as { id: string }[]).map((r) => r.id));
 }
 
-/** Runs left "running" by a crashed server are marked failed at startup. */
+function alive(pid: number) {
+  try { process.kill(pid, 0); return true; } catch (e: any) { return e?.code === "EPERM"; }
+}
+
+/** Runs left "running" by a process that has died are marked failed. Runs another live process is driving are left alone. */
 export function failOrphanedRuns() {
-  return db.prepare("UPDATE runs SET status = 'failed' WHERE status = 'running'").run().changes;
+  const rows = db.prepare("SELECT id, pid FROM runs WHERE status = 'running'").all() as { id: string; pid: number | null }[];
+  const dead = rows.filter((r) => r.pid !== process.pid && (r.pid == null || !alive(r.pid)));
+  const mark = db.prepare("UPDATE runs SET status = 'failed' WHERE id = ? AND status = 'running'");
+  for (const r of dead) mark.run(r.id);
+  return dead.length;
 }
 
 export function emit(runId: string, type: string, payload: Record<string, unknown> = {}, instanceId?: string): CityEvent {
