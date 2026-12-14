@@ -1,10 +1,12 @@
 # AI City: a game studio built out of forking Archil microVMs
 
-**Type a game idea. A Claude agent builds a foundation inside an Archil sandbox, then Archil forks that whole VM, memory and disk, into 4 rival studios. Every build lands on an Archil disk under its SHA-256. A sealed test lab and a headless-Chromium arcade mount that disk read-only and re-verify every byte. When a rival breaks, the city forks the foundation moment again, cross-checks it against a 19 ms disk checkpoint, and has the rival playable again in about 9 seconds.**
+**Type a game idea. A Claude agent builds a foundation inside an Archil sandbox, then Archil forks that VM (its memory plus a copy-on-write branch of its disk) into 4 rival studios. Every build lands on an Archil disk under its SHA-256. A sealed test lab and a headless-Chromium arcade mount that disk read-only and re-verify every byte. When a rival breaks, the city forks the frozen foundation moment again, cross-checks its files against a 19 ms disk checkpoint, and has that slot playable again in about 9 seconds.**
 
 You watch all of it as a 3D city, where every building is a live microVM. Then every machine shuts down. A full run costs about 1–2¢ of Archil compute with the fixture builder, 4–8¢ with Claude builders (model tokens extra).
 
-<!-- TODO: hero GIF (rivals fork → one breaks → ⏪ rewind → the game plays) and the YouTube link -->
+![Rewind: a fresh fork of the frozen workshop replaces the broken rival](docs/rewind.gif)
+
+<!-- VIDEO -->
 
 ## Why this needs Archil
 
