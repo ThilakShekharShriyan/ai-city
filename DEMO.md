@@ -92,8 +92,8 @@ That's about 273 characters as X counts them (links count as 23), just under the
 ## Submission checklist
 
 - [x] A fresh live run recorded with the new rewind, the captioned demo video and the rewind clip (`data/demo/`)
-- [ ] Public GitHub repo; the hero GIF and YouTube link added at the top of the README (replace the `TODO` comment)
-- [ ] YouTube video, public or unlisted
+- [x] Public GitHub repo (https://github.com/ThilakShekharShriyan/ai-city), the hero GIF and YouTube link at the top of the README
+- [x] YouTube video, public: https://youtu.be/b6zS4wK88cI
 - [ ] X post tagging @archildata with #ArchilHolidayHack, with the clip attached
 - [ ] Optional: hosted replay gallery ([DEPLOY.md](DEPLOY.md)), with live builds behind an invite code
 - [ ] Submitted before **Dec 14, 11:59 pm PT**
