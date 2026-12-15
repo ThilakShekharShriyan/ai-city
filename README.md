@@ -6,7 +6,7 @@ You watch all of it as a 3D city, where every building is a live microVM. Then e
 
 ![Rewind: a fresh fork of the frozen workshop replaces the broken rival](docs/rewind.gif)
 
-**▶ Demo video (4:30): https://youtu.be/b6zS4wK88cI**
+**▶ Demo video (5:02): https://youtu.be/IO061NMAEk0**
 
 ## Why this needs Archil
 
